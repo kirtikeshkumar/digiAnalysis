@@ -4,6 +4,7 @@
 #include "globals.h"
 #include "includes.hh"
 #include <iostream>
+#include <utility>
 #include <vector>
 
 using namespace digiAnalysis;
@@ -113,6 +114,11 @@ std::pair<std::vector<int>, std::vector<int>>
 singleHits::DetectPeakValleys(double threshold) {
   return WF->DetectPeakValleys(threshold);
 }
+// std::pair<double, double> singleHits::GetX1X2() {
+//   return std::make_pair(X1, X2);
+// }
+// double singleHits::GetX1() { return X1; }
+// double singleHits::GetX2() { return X2; }
 
 void singleHits::SetWF(const WaveForm &wf) { WF->SetWaveForm(wf); }
 void singleHits::SetWF(const std::vector<double> tr) { WF->SetWaveForm(tr); }
@@ -167,7 +173,24 @@ void singleHits::SetMovBLCorr() {
 
 void singleHits::SetEvalPSD() { evalPSD = 1.0 - evalEnergyShort / evalEnergy; }
 // void singleHits::SetDiffWF() {}
-
+std::pair<double, double> singleHits::SetX1X2() {
+  double sum = 0;
+  double X1 = 0.;
+  double X2 = 0.;
+  std::vector<double> traces = WF->GetTraces();
+  for (int iter = TriggerTime; iter <= TriggerTime + 300; iter++) {
+    sum += traces[iter];
+    if (iter < TriggerTime + 45) {
+      X1 += traces[iter];
+    }
+    if (iter > TriggerTime + 80) {
+      X2 += traces[iter];
+    }
+  }
+  X1 /= sum;
+  X2 /= sum;
+  return std::make_pair(X1, X2);
+}
 #endif
 
 void singleHits::SetPSD() { PSD = 1.0 - (EnergyShort * 1.0) / Energy; }

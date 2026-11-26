@@ -29,6 +29,7 @@ protected:
   double meantime;
   double baseline;
   double scale = 0.;
+  // double X1 = 0., X2 = 0.;
   int blStart = GateStart - nSampleBL - 1 > 0 ? GateStart - nSampleBL - 1 : 0;
   TF1 *fitFunc = nullptr;
   static TVirtualFFT *fft;
@@ -71,6 +72,8 @@ public:
   TF1 *GetFitFunction() { return fitFunc; }
   double GetFitAt(double x) { return fitFunc->Eval(x); }
   double GetScale() { return scale; }
+  // double GetX1() { return X1; }
+  // double GetX2() { return X2; }
 
   void SetWaveForm(const std::vector<double> tr);
   void SetWaveForm(const std::vector<double> tr, Short_t start, Short_t stop);
@@ -122,6 +125,7 @@ public:
   double IntegrateBLCorrWaveForm(int startTime, int stopTime);
   double EvalNoisePar2(int startTime = GateStart,
                        int stopTime = GateStart + GateLenLong);
+  // void EvalX1X2();
   void FitExponential(int start, int stop);
   void FitFunction(std::string func, std::vector<double> parLims, int start,
                    int stop);
@@ -136,6 +140,8 @@ public:
    */
   std::pair<std::vector<int>, std::vector<int>>
   DetectPeakValleys(double threshold);
+  std::pair<std::vector<int>, std::vector<int>>
+  DetectPeakValleys(double threshold, ushort start);
 
   void AverageWaveForms(UShort_t sizeOfWaveForms,
                         const std::vector<WaveForm> vecOfWaveForm);

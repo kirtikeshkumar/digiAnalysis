@@ -45,7 +45,16 @@ int main(int argc, char *argv[]) {
       "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
       "1496nsCoinc_FreeWrites_Ch248Singles_14_BLCorrected.root";
 
-  digiAnalysis::Analysis an(fname, 0, 000000, 0);
+  // std::string fname =
+  //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Calib/"
+  //     "NaI134_CsSrc_1800_1337_1350_WAVES_FILTERED_NoSplitSignal_Gain_12_"
+  //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
+  //     "1496nsCoinc_FreeWrites_Ch248Singles_12/FILTERED/"
+  //     "DataF_NaI134_CsSrc_1800_1337_1350_WAVES_FILTERED_NoSplitSignal_Gain_12_"
+  //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
+  //     "1496nsCoinc_FreeWrites_Ch248Singles_12_BLCorrected.root";
+
+  digiAnalysis::Analysis an(fname, 0, 200000, 0);
   std::cout << "getting the vector from an" << std::endl;
 
   // an.CreatePairs();
@@ -67,7 +76,7 @@ int main(int argc, char *argv[]) {
   std::vector<digiAnalysis::WaveForm> waveformVector, waveformVector_PZ;
 #ifdef WAVES
   TH1 *hSPE = new TH1F("hSPE", "hSPE", 10000, 0, 50000);
-  TH2 *hESPE = new TH2F("hESPE", "hESPE", 520, 0, 104, 300, 0, 30);
+  TH2 *hESPE = new TH2F("hESPE", "hESPE", 520, 0, 104, 1000, 0, 100);
   TH1 *hpreVal = new TH1F("hpreVal", "distance to pre valley", 2000, 0, 2000);
   TH1 *hpostVal =
       new TH1F("hpostVal", "distance to post valley", 2000, 0, 2000);
@@ -91,13 +100,13 @@ int main(int argc, char *argv[]) {
     //                 0.4222; // Calibration to get the energy
     //                         // 1900V
     Energy1 = hit->GetEvalEnergy() * 0.006284216 + 0.2732;
-    if (Energy1 > 55 and Energy1 < 65 and hit->GetChNum() == 0) {
+    if (Energy1 > 1 and Energy1 < 80 and hit->GetChNum() == 0) {
       count++;
       // std::cout << "Event: " << iter << " Count: " << count << std::endl;
       WF = nullptr;
       WF = hit->GetWFPtr();
-      WF->SetSmooth(65);
-      auto results = WF->DetectPeakValleys(25);
+      WF->SetSmooth(20);
+      auto results = WF->DetectPeakValleys(10, 1600);
       // if (count % 1000 == 0) {
       //   std::cout << "Event: " << iter
       //             << " size of peaks: " << results.first.size() << std::endl;
@@ -136,11 +145,17 @@ int main(int argc, char *argv[]) {
         //           << results.second[2 * iterPeaks + 1] << std::endl;
         int valley1 = results.second[2 * iterPeaks];
         int valley2 = results.second[2 * iterPeaks + 1];
-        if (peakPos > 2000 and peakPos < 4000) {
+        if (peakPos > 1600 and peakPos < 3000 and
+            // (valley2 - peakPos) > 0 and (valley2 - peakPos) < 11 and
+            // (peakPos - valley1) > 12 and (peakPos - valley1) < 30 and
+            peakPos - results.first[iterPeaks - 1] > isolationRange and
+            (results.first[iterPeaks + 1] - peakPos) > isolationRange) {
           // if ((peakPos > 2000 and peakPos < 4000) and
-          //     (peakPos - results.first[iterPeaks - 1] > isolationRange)) {
+          //     (peakPos - results.first[iterPeaks - 1] > isolationRange))
+          //     {
           //   if ((iterPeaks + 1 < results.first.size() and
-          //        (results.first[iterPeaks + 1] - peakPos) > isolationRange))
+          //        (results.first[iterPeaks + 1] - peakPos) >
+          //        isolationRange))
           //        {
           double postBL = WF->EvalBaseLine(peakPos + 25, isolationRange - 5);
           double preBL = WF->EvalBaseLine(peakPos - 25 - isolationRange,
@@ -154,30 +169,33 @@ int main(int argc, char *argv[]) {
             wfSz = WFSPE.GetSize();
             WFSPE.SetSmooth(65);
             // std::cout << iterPeaks << ":" << peakPos << std::endl;
-            intSPE = WF->IntegrateWaveForm(valley1, valley2);
+            intSPE = WF->IntegrateWaveForm(valley1, peakPos + 50);
+            // intSPE = WF->IntegrateWaveForm(valley1, valley2);
             intWave = WF->IntegrateWaveForm(digiAnalysis::GateStart,
                                             digiAnalysis::GateStart +
                                                 digiAnalysis::GateLenLong);
-            if (intSPE < 400) {
+            if (intSPE < 600) {
               waveformVector_PZ.push_back(WFSPE);
             }
-            if (intSPE > 1100 and intSPE < 1700) {
+            if (intSPE > 1000 and intSPE < 1400 and Energy1 > 55 and
+                Energy1 < 65) {
               waveformVector.push_back(WFSPE);
             }
             hSPE->Fill(intSPE);
-            hESPE->Fill(Energy1, intWave / 1450 / Energy1);
+            hESPE->Fill(Energy1, intWave / intSPE / Energy1);
+            hpreVal->Fill(peakPos - valley1);
+            hpostVal->Fill(valley2 - peakPos);
             // std::cout << "NSPE: " << intWave / intSPE / Energy1 <<
             // std::endl;
-            // if (results.second[2 * iterPeaks + 1] - peakPos >
-            // 35) {
-            // std::cout << "peakPos: " << peakPos << std::endl;
-            // WFSPE.Plot(WF->GetTracesSmooth(), WF->GetTraces());
-            // WFSPE.Plot(WF->GetTracesSmooth(), WFSPE.GetTraces());
-            // std::cout << "Do you want to see the next waveform? (y/n): ";
-            // std::getline(std::cin, userInput);
-            // if (userInput != "y" && userInput != "Y") {
-            //   keepGoing = false;
-            // }
+            // if (valley2 - peakPos > 35) {
+            //   std::cout << "peakPos: " << peakPos << std::endl;
+            //   // WFSPE.Plot(WF->GetTracesSmooth(), WF->GetTraces());
+            //   WFSPE.Plot(WF->GetTracesSmooth(), WFSPE.GetTraces());
+            //   std::cout << "Do you want to see the next waveform? (y/n): ";
+            //   std::getline(std::cin, userInput);
+            //   if (userInput != "y" && userInput != "Y") {
+            //     keepGoing = false;
+            //   }
             // }
             // }
           }
@@ -189,22 +207,22 @@ int main(int argc, char *argv[]) {
       // Integrate between valleys to get charge of peaks and plot against
       // energy to see if we can identify the SPE peak digiAnalysis::WaveForm
       // WFSPE;
-      iterPeaks = 0;
-      while (iterPeaks < results.first.size()) {
-        int peakPos = results.first[iterPeaks];
-        int valley1Pos = results.second[2 * iterPeaks];
-        int valley2Pos = results.second[2 * iterPeaks + 1];
-        if (peakPos > 1750 and peakPos < 4500) {
-          // intSPE = WF->IntegrateWaveForm(valley1Pos, valley2Pos);
-          // intWave = hit->GetEvalEnergy();
-          // hSPE->Fill(intSPE);
-          // hESPE->Fill(Energy1, intWave / intSPE / Energy1);
-          hpreVal->Fill(peakPos - valley1Pos);
-          hpostVal->Fill(valley2Pos - peakPos);
-        }
-        iterPeaks += 1;
-      }
-      iterPeaks = 0;
+      // iterPeaks = 0;
+      // while (iterPeaks < results.first.size()) {
+      //   int peakPos = results.first[iterPeaks];
+      //   int valley1Pos = results.second[2 * iterPeaks];
+      //   int valley2Pos = results.second[2 * iterPeaks + 1];
+      //   if (peakPos > 1750 and peakPos < 4500) {
+      //     // intSPE = WF->IntegrateWaveForm(valley1Pos, valley2Pos);
+      //     // intWave = hit->GetEvalEnergy();
+      //     // hSPE->Fill(intSPE);
+      //     // hESPE->Fill(Energy1, intWave / intSPE / Energy1);
+      //     hpreVal->Fill(peakPos - valley1Pos);
+      //     hpostVal->Fill(valley2Pos - peakPos);
+      //   }
+      //   iterPeaks += 1;
+      // }
+      // iterPeaks = 0;
 
       // std::cout << std::endl
       //           << "VALLEYS:____________" << std::endl;

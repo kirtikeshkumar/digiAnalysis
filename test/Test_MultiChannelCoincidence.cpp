@@ -70,7 +70,7 @@ int main(int argc, char *argv[]) {
   // "/media/kirtikesh/UbuntuFiles/SDataF_NaI1342_02June26_1750_1345_1350_1350_NoSrc_Thresh_30_300_WAVES_Coinc_144ns_LeadPit_1.root";
 
   // Read to singleHits
-  digiAnalysis::Analysis an(fname, 0, 10000, 0);
+  digiAnalysis::Analysis an(fname, 0, 0000, 0);
   // an.CreatePairs();
   std::vector<std::unique_ptr<digiAnalysis::Pair>> &vecOfPairs =
       an.GetPairsVec();
@@ -169,7 +169,7 @@ int main(int argc, char *argv[]) {
               : vecOfPairs[i]->GetHitPtr(1)->GetWFPtr()->IntegrateWaveForm(
                     0, digiAnalysis::GateStart);
       if (preint / digiAnalysis::GateStart < 5.0) {
-        hE1E2->Fill(energy0, energyOther);
+
         WF = vecOfPairs[i]->GetPairHitCh(0) == 0
                  ? vecOfPairs[i]->GetHitPtr(0)->GetWFPtr()
                  : vecOfPairs[i]->GetHitPtr(1)->GetWFPtr();
@@ -181,14 +181,26 @@ int main(int argc, char *argv[]) {
         XTot = WF->IntegrateWaveForm(500, 800);
         X1 = X1 / XTot;
         X2 = X2 / XTot;
-        hDelT->Fill(vecOfPairs[i]->GetPairDelTime() / 1E3);
-        hEMT->Fill(energy0, MT);
+
+        if (X2 <= (-1.0 * X1 + 0.9) and X2 > 0.2) {
+          hEMT->Fill(energy0, MT);
+          hMTLam->Fill(MT, Lam);
+        }
+
         // // if (energy0 > 15) {
-        hMTLam->Fill(MT, Lam);
+        // hMTLam->Fill(MT, Lam);
         // }
-        hX1X2->Fill(X1, X2);
-        if (keepGoing and MT < 1.7) {
+        if (MT > 1.8 and MT < 2.2) {
+          hDelT->Fill(vecOfPairs[i]->GetPairDelTime() / 1E3);
+          hX1X2->Fill(X1, X2);
+          if (X2 <= (-1.0 * X1 + 0.9) and X2 > 0.2) {
+            hE1E2->Fill(energy0, energyOther);
+          }
+        }
+        if (keepGoing and MT > 1.8 and MT < 2.2 and energy0 < 3 and
+            X2 <= (-1.0 * X1 + 0.9) and X2 > 0.2) {
           WF->Plot();
+          std::cout << "Energy: " << energy0 << std::endl;
           std::cout << "Do you want to see the next waveform? (y/n): ";
           std::getline(std::cin, userInput);
           if (userInput != "y" && userInput != "Y") {

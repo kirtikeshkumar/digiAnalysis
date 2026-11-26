@@ -68,10 +68,13 @@ int main(int argc, char *argv[]) {
   //     "1600nsCoinc_2Vpp_Thresh_12lsb_WAVES_4_BLCorrected.root";
 
   std::string fname =
-      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-      "NaI134_NoSrc_WAVES_SplitSignal_Gain_6_Acquisition_4_ExtTrig_Threshold_"
-      "6mV_160nsPromt_270nsDelay_800nsLong_1200nsCoinc_PreTrig1000_12OctSum."
-      "root";
+      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Calib/"
+      "NaI1_AmSrc_1800_1337_1350_WAVES_FILTERED_NoSplitSignal_Gain_12_"
+      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
+      "1496nsCoinc_FreeWrites_Ch248Singles_15/FILTERED/"
+      "DataF_NaI1_AmSrc_1800_1337_1350_WAVES_FILTERED_NoSplitSignal_Gain_12_"
+      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
+      "1496nsCoinc_FreeWrites_Ch248Singles_15_BLCorrected.root";
 
   UShort_t channel = 0;
   digiAnalysis::Analysis an(0, fname, 000000, 10000, 1);

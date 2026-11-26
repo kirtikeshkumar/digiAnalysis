@@ -1306,6 +1306,23 @@ double WaveForm::EvalNoisePar2(int startTime, int stopTime) {
   }
 }
 
+// void WaveForm::EvalX1X2() {
+//   double sum = 0;
+//   X1 = 0.;
+//   X2 = 0.;
+//   for (int iter = TriggerTime; iter <= TriggerTime + 300; iter++) {
+//     sum += traces[iter];
+//     if (iter < TriggerTime + 45) {
+//       X1 += traces[iter];
+//     }
+//     if (iter > TriggerTime + 80) {
+//       X2 += traces[iter];
+//     }
+//   }
+//   X1 /= sum;
+//   X2 /= sum;
+// }
+
 double WaveForm::IntegrateSmoothWaveForm(int startTime, int stopTime) {
   double sum = 0;
   if (!tracesSmooth.empty() && (tracesSmooth.size() > stopTime)) {
@@ -1731,6 +1748,112 @@ WaveForm::DetectPeakValleys(double threshold) {
   std::vector<int> valley;
   std::vector<int> valleyTemp;
   int iter = 0, peakPos = 0, valleyPos = 0;
+  bool findPeak = true, findValley = true, peakFound = false;
+  double checkval = 0, checkpos = 0;
+  if (IsTracesSmoothSet()) {
+    // std::cout << "using smoothtrace" << std::endl;
+    double peakVal = tracesSmooth[peakPos], valleyVal = tracesSmooth[valleyPos],
+           currVal;
+    while (iter < tracesSmooth.size()) {
+      // std::cout << iter << " : " << traces[iter] << " : " << peakPos << " : "
+      //           << peakVal << " : " << valleyPos << " : " << valleyVal
+      //           << std::endl;
+      currVal = tracesSmooth[iter];
+      if (findPeak and currVal < peakVal) {
+        findPeak = false;
+        findValley = true;
+        checkval = valley.empty() ? 0 : tracesSmooth[valley.back()];
+        if (abs(peakVal - checkval) > threshold) {
+          // std::cout << "pos: " << iter << " currVal: " << currVal
+          //           << " peakVal: " << peakVal << " valleyVal: " << valleyVal
+          //           << " peakPos: " << peakPos << " valleyPos: " << valleyPos
+          //           << " valleylen: " << valley.size()
+          //           << " checkval: " << checkval << " cehckpos: " << checkpos
+          //           << std::endl;
+          peak.push_back(peakPos);
+          peakFound = true;
+          if (!valleyTemp.empty()) {
+            valley.push_back(valleyTemp.back());
+          } else {
+            valley.push_back(-1);
+          }
+        }
+      } else {
+        peakPos = iter;
+        peakVal = currVal;
+      }
+
+      if (findValley and currVal > valleyVal) {
+        findPeak = true;
+        findValley = false;
+        valleyTemp.push_back(valleyPos);
+        if (peakFound == true) {
+          peakFound = false;
+          valley.push_back(valleyTemp.back());
+        }
+      } else {
+        valleyPos = iter;
+        valleyVal = currVal;
+      }
+
+      iter += 1;
+    }
+    if (peakFound == true)
+      valley.push_back(iter);
+    return std::make_pair(peak, valley);
+  } else {
+    // std::cout << "using trace" << std::endl;
+    double peakVal = traces[peakPos], valleyVal = traces[valleyPos], currVal;
+    while (iter < traces.size()) {
+      // std::cout << iter << " : " << traces[iter] << " : " << peakPos << " :
+      // "
+      //           << peakVal << " : " << valleyPos << " : " << valleyVal
+      //           << std::endl;
+      currVal = traces[iter];
+      if (findPeak and currVal < peakVal) {
+        findPeak = false;
+        findValley = true;
+        if (peakVal > threshold) {
+          peak.push_back(peakPos);
+          peakFound = true;
+          if (!valleyTemp.empty()) {
+            valley.push_back(valleyTemp.back());
+          } else {
+            valley.push_back(-1);
+          }
+        }
+      } else {
+        peakPos = iter;
+        peakVal = currVal;
+      }
+
+      if (findValley and currVal > valleyVal) {
+        findPeak = true;
+        findValley = false;
+        valleyTemp.push_back(valleyPos);
+        if (peakFound == true) {
+          peakFound = false;
+          valley.push_back(valleyTemp.back());
+        }
+      } else {
+        valleyPos = iter;
+        valleyVal = currVal;
+      }
+
+      iter += 1;
+    }
+    if (peakFound == true)
+      valley.push_back(iter);
+    return std::make_pair(peak, valley);
+  }
+}
+
+std::pair<std::vector<int>, std::vector<int>>
+WaveForm::DetectPeakValleys(double threshold, ushort start) {
+  std::vector<int> peak;
+  std::vector<int> valley;
+  std::vector<int> valleyTemp;
+  int iter = start, peakPos = start, valleyPos = start;
   bool findPeak = true, findValley = true, peakFound = false;
   double checkval = 0, checkpos = 0;
   if (IsTracesSmoothSet()) {

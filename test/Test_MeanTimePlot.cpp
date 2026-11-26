@@ -45,10 +45,10 @@ int main(int argc, char *argv[]) {
   // // Read to singleHits
   // digiAnalysis::Analysis an(0, fname, 0, 500000, 0);
 
-  std::string fname =
-      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/PairFiles/"
-      "pair_PreTrig1000.root";
-  digiAnalysis::Analysis an(fname, 0, 500000, 0);
+  // std::string fname =
+  //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/PairFiles/"
+  //     "pair_PreTrig1000.root";
+  // digiAnalysis::Analysis an(fname, 0, 500000, 0);
 
   // std::string fname =
   //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
@@ -56,7 +56,13 @@ int main(int argc, char *argv[]) {
   //     "6mV_160nsPromt_270nsDelay_800nsLong_1200nsCoinc_PreTrig1000_BLC_"
   //     "12OctSum."
   //     "root";
-  // digiAnalysis::Analysis an(0, fname, 4000000, 1500000, 0);
+
+  std::string fname =
+      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+      "NaI1TEST_NoSrc_nPit_OpenLid_02Nov_1800_WAVES_NoSplitSignal_"
+      "PreTrig1496_Sum.root";
+
+  digiAnalysis::Analysis an(0, fname, 000000, 500000, 0);
 
   // std::string fname =
   //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
@@ -89,7 +95,7 @@ int main(int argc, char *argv[]) {
       new TH2F("PSDLamPlot", "PSD vs Lambda", 100, 0, 1, 2000, -20.0, 10.0);
   TH3 *hLamMTPlot =
       new TH3F("LamMTPlot", "Energy vs Lambda vs MT", spectralsize * nbinspect,
-               0, spectralsize, 80, -20, -2, 200, 0, 4);
+               0, spectralsize, 60, -10, -4, 200, 0, 4);
   TH3 *hPSDLamMTPlot = new TH3F("PSDLamMTPlot", "PSD vs Lambda vs MT", 200, -1,
                                 1, 60, -20, -4, 200, -4, 4);
   TH3 *hPSDLamEPlot =
@@ -145,13 +151,13 @@ int main(int argc, char *argv[]) {
   int badwf = 0;
 
   // for loglikelihood
-  TFile f("output.root", "READ");
-  std::vector<double> *traceAv = nullptr;
-  f.GetObject("trace", traceAv);
-  digiAnalysis::WaveForm WFNormAv(*traceAv);
-  double intValAv = WFNormAv.IntegrateWaveForm();
+  // TFile f("output.root", "READ");
+  // std::vector<double> *traceAv = nullptr;
+  // f.GetObject("trace", traceAv);
+  // digiAnalysis::WaveForm WFNormAv(*traceAv);
+  // double intValAv = WFNormAv.IntegrateWaveForm();
 
-  double X1LowCut = 0.15, X1HiCut = 0.45;
+  double X1LowCut = 0.05, X1HiCut = 0.6;
   double mX = -1., mC_low = 0.764, mC_hi = 0.85;
   double X2LowCut = 0.4, X2HiCut = 0.6;
 
@@ -282,32 +288,30 @@ int main(int argc, char *argv[]) {
       evalEnergyShort = hitsVector[i]->GetEvalEnergyShort() * 0.0062915 +
                         0.3047; // * 0.01911 - 0.301; //
                                 // WF->IntegrateWaveForm(290, 440);
-      psd = 1.0 - energyShort * 1.0 / energy;
+      psd = 1.0 - evalEnergyShort * 1.0 / evalEnergy;
       meanTime = hitsVector[i]->GetMeanTime();
       // energy = energy * 0.09032 - 3.3849;
       // evalEnergy = evalEnergy * 0.09032 - 3.3849;
 
-      if (psd > 0.01 and psd < 0.7)
+      if (psd > 0.01 and psd < 1.0)
         hpreint->Fill(preInt);
-      if (psd > 0.01 and psd < 0.7 and preInt < 5.0) { //
+      if (psd > 0.01 and psd < 1.0 and preInt < 5.0) { //
         hX1X2->Fill(X1, X2);
         hX1X2E->Fill(evalEnergy, X1, X2);
-        hLamPlot->Fill(evalEnergy, newLam);
       }
-      hPSDPlot->Fill(energy, psd);
-      hMTPlot->Fill(energy, meanTime);
-      if (psd > 0.2 and psd < 0.7 and preInt < 5.0 and meanTime > 1.75 and
+      hPSDPlot->Fill(evalEnergy, psd);
+      hMTPlot->Fill(evalEnergy, meanTime);
+      if (psd > 0.01 and psd < 1.0 and preInt < 5.0 and meanTime > 1.75 and
           meanTime < 2.2)
         hESpectra->Fill(evalEnergy);
 
-      if (psd > 0.2 and psd < 0.7 and preInt < 5.0 and X1 > X1LowCut and
-          X1 < X1HiCut and X2 < mX * X1 + mC_hi and X2 > 0.2) {
+      if (psd > 0.2 and psd < 1.0 and preInt < 5.0 and X1 > X1LowCut and
+          X1 < X1HiCut and X2 < mX * X1 + mC_hi and X2 > 0.3) {
         // if (meanTime > 1.8 and meanTime < 2.1)
         //   hLamPlot->Fill(evalEnergy, newLam);
         hX1X2_1->Fill(X1, X2);
-
         hLamMTPlot->Fill(evalEnergy, newLam, meanTime);
-        hMTLam->Fill(meanTime, newLam);
+        // hMTLam->Fill(meanTime, newLam);
         // shortPSD =
         //     WF->IntegrateWaveForm(440, 600) / WF->IntegrateWaveForm(290,
         //     600);
@@ -324,19 +328,26 @@ int main(int argc, char *argv[]) {
       }
       hMTPSD->Fill(meanTime, psd);
       if (preInt < 5.0 and X1 > X1LowCut and X1 < X1HiCut and
-          X2 < mX * X1 + mC_hi and X2 > 0.2 and
-          newLam > 3.44 * meanTime - 13.4 and
-          newLam > -5.5) { // meanTime > 1.75 and meanTime
-                           // < 2.2 and psd < 0.7 and
-                           // psd > 0.2 and
-        hMTPlot1->Fill(energy, meanTime);
+          X2 < mX * X1 + mC_hi and X2 > 0.3 and
+          newLam > 1.0 / 0.57 * meanTime - 8.98 and newLam > -6.5 and
+          meanTime < 2.15 and meanTime > 1.75) { //  and meanTime
+                                                 // < 2.2 and psd < 0.7 and
+                                                 // psd > 0.2 and
+
+        hMTPlot1->Fill(evalEnergy, meanTime);
         hEEvalSpectra->Fill(evalEnergy);
+        hLamPlot->Fill(evalEnergy, newLam);
+        if (evalEnergy > 25.0 and evalEnergy < 30.0) {
+          hMTLam->Fill(meanTime, newLam);
+          waveformVector.push_back(
+              digiAnalysis::WaveForm(WF->ScaleWaveForm(1.0 / evalEnergy)));
+        }
       }
 
       // if ((keepGoing and energy < 1 and energy > 0.5 and
       //      (meanTime < 2.2 and psd < 0.7 and psd > 0.3 and
       //       fabs(preInt) < 5.0 and X1 > X1LowCut and X1 < X1HiCut and
-      //       X2 < mX * X1 + mC_hi and X2 > 0.2 and
+      //       X2 < mX * X1 + mC_hi and X2 > 0.3 and
       //       newLam > 3.44 * meanTime - 13.4 and newLam > -5.5))) {
       //   // if (keepGoing and X2 < 0.2 and X1 > 0.4 and X1 < 0.6) {
       //   // WF->SetTracesFFT();
@@ -457,8 +468,8 @@ int main(int argc, char *argv[]) {
   hLamPlot->Draw("COLZ");
   TCanvas *c10 = new TCanvas("c10", "MT vs Lam", 800, 600);
   hMTLam->Draw("COLZ");
-  // TCanvas *c11 = new TCanvas("c11", "E vs Lam vs MT", 800, 600);
-  // hLamMTPlot->Draw("");
+  TCanvas *c11 = new TCanvas("c11", "E vs Lam vs MT", 800, 600);
+  hLamMTPlot->Draw("");
   // TCanvas *c12 = new TCanvas("c12", "PSD vs Lam vs MT", 800, 600);
   // hPSDLamMTPlot->Draw("");
   TCanvas *c13 = new TCanvas("c13", "PSD vs Lam", 800, 600);
@@ -477,13 +488,22 @@ int main(int argc, char *argv[]) {
   hMTPlot1->Draw("COLZ");
   TCanvas *c20 = new TCanvas("c20", "X1 vs X2_1", 800, 600);
   hX1X2_1->Draw();
-  // UShort_t wfSz = WF->GetSize();
-  // std::cout << " Averaging " << waveformVector.size()
-  //           << " waveforms for plotting" << std::endl;
-  // digiAnalysis::WaveForm WFAveraged(wfSz, waveformVector);
-  // WFAveraged.SetSmooth(40);
+  UShort_t wfSz = WF->GetSize();
+  std::cout << " Averaging " << waveformVector.size()
+            << " waveforms for plotting" << std::endl;
+  digiAnalysis::WaveForm WFAveraged(wfSz, waveformVector);
+  WFAveraged.SetSmooth(40);
   // WFAveraged.SetTracesFFT();
-  // WFAveraged.Plot();
+  WFAveraged.Plot();
+  std::string outfname = "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/"
+                         "AvLowEWF_25to30keV_Ch0_PreTrig1000_Scaled.root";
+  TFile *fout = TFile::Open(outfname.c_str(), "RECREATE");
+  TTree *t = new TTree("trace", "trace");
+  std::vector<double> trace = WFAveraged.GetTraces();
+  t->Branch("trace", &trace);
+  t->Fill();
+  t->Write();
+  fout->Close();
   // TCanvas *c21 = new TCanvas("c21", "preint", 800, 600);
   // hpreint->Draw();
   TCanvas *c22 = new TCanvas("c22", "EvX1vX2", 800, 600);

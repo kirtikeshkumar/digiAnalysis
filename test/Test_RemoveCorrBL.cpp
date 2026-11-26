@@ -1,6 +1,8 @@
 // ################################################################# //
 //  This code is meant to create a template using shifted averaging  //
 //           with cross correlation used to identify shift           //
+// Always remember to use the same cleaning algorithm as the cross-c //
+//                        orrelation case                            //
 // ################################################################# //
 #include "Analysis.h"
 #include "Pair.h"
@@ -31,7 +33,7 @@ int main(int argc, char *argv[]) {
   TApplication *fApp = new TApplication("TEST", NULL, NULL);
   std::cout << "hello DigiAnalysis..." << std::endl;
   std::string fnameBL = "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/"
-                        "Baseline_12Oct_singlePeriod_Ch0_PreTrig1000.root";
+                        "Baseline_02Nov_singlePeriod_Ch0_PreTrig1496.root";
   TFile *fp = new TFile(fnameBL.c_str(), "READ");
   TTree *tr = (TTree *)fp->Get("baseline");
   std::vector<double> *BL = nullptr;
@@ -61,21 +63,25 @@ int main(int argc, char *argv[]) {
   //     "DataF_NaI1_AmSrc_1800_1337_1350_WAVES_FILTERED_NoSplitSignal_Gain_12_"
   //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
   //     "1496nsCoinc_FreeWrites_Ch248Singles_15.root";
+  std::string fname =
+      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+      "NaI1TEST_NoSrc_nPit_OpenLid_02Nov_1800_WAVES_NoSplitSignal_"
+      "PreTrig1496_Sum.root";
 
-  for (int fileiter = 341; fileiter <= 343; fileiter++) {
-    std::string fname =
-        "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-        "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
-        "Acquisition_4_"
-        "ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_1496nsCoinc_"
-        "FreeWrites_Ch248Singles_PreTrig1000_" +
-        std::to_string(fileiter) +
-        "/UNFILTERED/"
-        "Data_NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
-        "Acquisition_4_"
-        "ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_1496nsCoinc_"
-        "FreeWrites_Ch248Singles_PreTrig1000_" +
-        std::to_string(fileiter) + ".root";
+  for (int fileiter = 1; fileiter <= 1; fileiter++) {
+    // std::string fname =
+    //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+    //     "NaI134_NoSrc_22Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+    //     "Acquisition_4_"
+    //     "ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_1496nsCoinc_"
+    //     "FreeWrites_Ch248Singles_PreTrig1000_HighBLNoise_" +
+    //     std::to_string(fileiter) +
+    //     "/UNFILTERED/"
+    //     "Data_NaI134_NoSrc_22Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+    //     "Acquisition_4_"
+    //     "ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_1496nsCoinc_"
+    //     "FreeWrites_Ch248Singles_PreTrig1000_HighBLNoise_" +
+    //     std::to_string(fileiter) + ".root";
     // fname =
     //     std::filesystem::exists(fname)
     //         ? fname
@@ -155,6 +161,7 @@ int main(int argc, char *argv[]) {
       std::vector<double> trFFT_AmpSecn, trFFT_PhsSecn;
       std::vector<double> trFFT_AmpCorr, trFFT_PhsCorr;
       digiAnalysis::WaveForm *WF1 = nullptr;
+      digiAnalysis::WaveForm *WF = nullptr;
       bool keepGoing = true;
       std::string userInput;
       TH1 *hE = new TH1F();
@@ -170,6 +177,7 @@ int main(int argc, char *argv[]) {
 
           //     if (hitsVector[hititer]->GetEnergy() < 100) {
           WF1 = hitsVector[hititer]->GetWFPtr();
+          WF = hitsVector[hititer]->GetWFPtr();
           //       // WF1->SetSmooth(500);
           WF1->SetSmooth(16, "MovA");
           traceSecondary = WF1->GetTracesSmooth();
@@ -177,24 +185,34 @@ int main(int argc, char *argv[]) {
           // std::endl;
           traceSecondary.resize(baselineWF.GetSize());
           // std::cout << "traceSec size: " << traceSecondary.size() <<
-          // std::endl; traceSecondaryOrig = WF1->GetTraces(); for (int iWF =
-          // 60; iWF < WF1->GetSize() - 5; iWF++) {
-          //   if (abs(traceSecondary[iWF] - traceSecondary[iWF - 4]) > 3 or
-          //       abs(traceSecondary[iWF] - traceSecondary[iWF + 4]) > 3 or
-          //       traceSecondary[iWF] > 6) {
-          //     traceSecondary[iWF] = traceSecondary[iWF - 30];
-          //     traceSecondaryOrig[iWF] = traceSecondaryOrig[iWF - 30];
-          //   }
-          // }
+          // std::endl; traceSecondaryOrig = WF1->GetTraces();
 
-          for (int iWF = traceSecondary.size() - 50; iWF >= 0; iWF--) {
-            if (abs(traceSecondary[iWF] - traceSecondary[iWF - 4]) > 20 or
-                abs(traceSecondary[iWF] - traceSecondary[iWF + 4]) > 20 or
-                traceSecondary[iWF] > 30) {
-              traceSecondary[iWF] = traceSecondary[iWF + 30];
-              // traceSecondaryOrig[iWF] = traceSecondaryOrig[iWF + 30];
+          WF->SetSmooth(64);
+          std::vector<double> traceSub = WF->GetTracesSmooth();
+          double midval = 0;
+          midval = WF->IntegrateWaveForm(0, WF->GetSize() - 1) / WF->GetSize();
+          for (int iWF = 60; iWF < WF1->GetSize(); iWF++) {
+            midval =
+                WF->IntegrateWaveForm(0, WF->GetSize() - 1) / WF->GetSize();
+            traceSecondary[iWF] -= midval;
+            // traceSecondaryOrig[iWF] -= midval;
+            traceSub[iWF] = traceSecondary[iWF];
+            if (abs(traceSub[iWF] - traceSub[iWF - 4]) > 10 or
+                abs(traceSub[iWF] - (traceSecondary[iWF + 4] - midval)) > 10 or
+                traceSub[iWF] > 200) {
+              traceSecondary[iWF] = traceSecondary[iWF - 30];
+              // traceSecondaryOrig[iWF] = traceSecondaryOrig[iWF - 30];
             }
           }
+
+          // for (int iWF = traceSecondary.size() - 50; iWF >= 0; iWF--) {
+          //   if (abs(traceSecondary[iWF] - traceSecondary[iWF - 4]) > 20 or
+          //       abs(traceSecondary[iWF] - traceSecondary[iWF + 4]) > 20 or
+          //       traceSecondary[iWF] > 30) {
+          //     traceSecondary[iWF] = traceSecondary[iWF + 30];
+          //     // traceSecondaryOrig[iWF] = traceSecondaryOrig[iWF + 30];
+          //   }
+          // }
 
           // tracePadded.clear();
           // tracePadded.insert(tracePadded.end(), zeroTraceStart.begin(),

@@ -34,6 +34,7 @@ private:
   double evalEnergy;
   double evalEnergyShort;
   double evalPSD;
+  // double X1, X2;
 
   // Initialize depending on situation
   // std::unique_ptr<diffWaveForm> dWF;
@@ -73,6 +74,9 @@ public:
   // std::unique_ptr<diffWaveForm> GetDiffWF();
   std::pair<std::vector<int>, std::vector<int>>
   DetectPeakValleys(double threshold);
+  // std::pair<double, double> GetX1X2();
+  // double GetX1();
+  // double GetX2();
 
   // Setters
   void SetWF(const WaveForm &wf);
@@ -85,6 +89,7 @@ public:
   // void SetDiffWF();
   void SetCFD();
   void SetMovBLCorr();
+  std::pair<double, double> SetX1X2();
 #endif
   void SetPSD();
 
