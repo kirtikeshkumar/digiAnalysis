@@ -30,16 +30,19 @@ int main(int argc, char *argv[]) {
   TApplication *fApp = new TApplication("TEST", NULL, NULL);
   std::cout << "hello DigiAnalysis..." << std::endl;
 
-  std::string fname =
-      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-      "NaI1TEST_NoSrc_nPit_OpenLid_02Nov_1800_WAVES_NoSplitSignal_"
-      "PreTrig1496_Sum.root";
-
   // std::string fname =
   //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-  //     "NaI134_NoSrc_WAVES_SplitSignal_Gain_6_Acquisition_4_ExtTrig_Threshold_"
-  //     "6mV_160nsPromt_270nsDelay_800nsLong_1200nsCoinc_PreTrig1000_12OctSum."
-  //     "root";
+  //     "NaI1TEST_NoSrc_nPit_OpenLid_02Nov_1800_WAVES_NoSplitSignal_"
+  //     "PreTrig1496_Sum.root";
+
+  std::string fname =
+      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+      "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+      "1496nsCoinc_FreeWrites_Ch248Singles_167/UNFILTERED/"
+      "Data_NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+      "1496nsCoinc_FreeWrites_Ch248Singles_167.root";
 
   // Read to singleHits
   digiAnalysis::Analysis an(0, fname, 00000, 200000, 1);
@@ -283,7 +286,7 @@ int main(int argc, char *argv[]) {
   // AccumulatedWF_5k.GetTracesFFT());
 
   std::string outfname = "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/"
-                         "Baseline_02Nov_singlePeriod_Ch0_PreTrig1496.root";
+                         "Baseline_12Oct_singlePeriod_Ch0_PreTrig2000.root";
   TFile *fout = TFile::Open(outfname.c_str(), "RECREATE");
   TTree *t = new TTree("baseline", "b1aseline");
   digiAnalysis::WaveForm WFSPE;

@@ -170,7 +170,7 @@ void Analysis::LoadData(ULong64_t start, ULong64_t numOfEvents,
     /// READING
     //////////////////////////////////////////////////////////////////////////////
     for (ULong64_t iev = start; iev < start + numOfEvents; iev++) {
-      if ((iev - start) % 10000 == 0) {
+      if ((iev - start) % 100000 == 0) {
         std::cout << "Reading: " << iev << " \t: " << indices[iev] << std::endl;
       }
       nbytes += tr->GetEntry(indices[iev]);
@@ -344,7 +344,7 @@ void Analysis::LoadData(UShort_t channel, ULong64_t start,
   }
   while (nev < numOfEvents && iev < nentries) {
     nbytes += tr->GetEntry(indices[iev]);
-    if (iev % 10000 == 0) {
+    if (iev % 100000 == 0) {
       std::cout << "Reading: " << iev << " \t: " << indices[iev] << std::endl;
     }
     if (Channel < channel) {

@@ -33,7 +33,7 @@ int main(int argc, char *argv[]) {
   TApplication *fApp = new TApplication("TEST", NULL, NULL);
   std::cout << "hello DigiAnalysis..." << std::endl;
   std::string fnameBL = "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/"
-                        "Baseline_02Nov_singlePeriod_Ch0_PreTrig1496.root";
+                        "Baseline_12Oct_singlePeriod_Ch0_PreTrig2000.root";
   TFile *fp = new TFile(fnameBL.c_str(), "READ");
   TTree *tr = (TTree *)fp->Get("baseline");
   std::vector<double> *BL = nullptr;
@@ -63,25 +63,23 @@ int main(int argc, char *argv[]) {
   //     "DataF_NaI1_AmSrc_1800_1337_1350_WAVES_FILTERED_NoSplitSignal_Gain_12_"
   //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
   //     "1496nsCoinc_FreeWrites_Ch248Singles_15.root";
-  std::string fname =
-      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-      "NaI1TEST_NoSrc_nPit_OpenLid_02Nov_1800_WAVES_NoSplitSignal_"
-      "PreTrig1496_Sum.root";
+  // std::string fname =
+  //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+  //     "NaI1TEST_NoSrc_nPit_OpenLid_02Nov_1800_WAVES_NoSplitSignal_"
+  //     "PreTrig1496_Sum.root";
 
-  for (int fileiter = 1; fileiter <= 1; fileiter++) {
-    // std::string fname =
-    //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-    //     "NaI134_NoSrc_22Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
-    //     "Acquisition_4_"
-    //     "ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_1496nsCoinc_"
-    //     "FreeWrites_Ch248Singles_PreTrig1000_HighBLNoise_" +
-    //     std::to_string(fileiter) +
-    //     "/UNFILTERED/"
-    //     "Data_NaI134_NoSrc_22Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
-    //     "Acquisition_4_"
-    //     "ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_1496nsCoinc_"
-    //     "FreeWrites_Ch248Singles_PreTrig1000_HighBLNoise_" +
-    //     std::to_string(fileiter) + ".root";
+  for (int fileiter = 145; fileiter <= 167; fileiter++) {
+    std::string fname =
+        "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+        "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+        "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+        "1496nsCoinc_FreeWrites_Ch248Singles_" +
+        std::to_string(fileiter) +
+        "/UNFILTERED/"
+        "Data_NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+        "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+        "1496nsCoinc_FreeWrites_Ch248Singles_" +
+        std::to_string(fileiter) + ".root";
     // fname =
     //     std::filesystem::exists(fname)
     //         ? fname
@@ -113,7 +111,7 @@ int main(int argc, char *argv[]) {
     //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
     //     "1496nsCoinc_FreeWrites_Ch248Singles_" +
     //     std::to_string(fileiter) + ".root";
-
+    int hit0 = 0;
     if (std::filesystem::exists(fname)) {
 
       // Read to singleHits
@@ -169,12 +167,12 @@ int main(int argc, char *argv[]) {
       for (int hititer = 0; hititer < hitsVector.size();
            hititer++) // hitsVector.size()
       {
-        if (hititer % 10000 == 0)
+        if (hititer % 1000 == 0)
           std::cout << "Processing hit " << hititer << std::endl;
         if (hitsVector[hititer]->GetChNum() == 0
             // and hitsVector[hititer]->GetEnergy() < 2000
         ) {
-
+          hit0++;
           //     if (hitsVector[hititer]->GetEnergy() < 100) {
           WF1 = hitsVector[hititer]->GetWFPtr();
           WF = hitsVector[hititer]->GetWFPtr();
@@ -192,8 +190,8 @@ int main(int argc, char *argv[]) {
           double midval = 0;
           midval = WF->IntegrateWaveForm(0, WF->GetSize() - 1) / WF->GetSize();
           for (int iWF = 60; iWF < WF1->GetSize(); iWF++) {
-            midval =
-                WF->IntegrateWaveForm(0, WF->GetSize() - 1) / WF->GetSize();
+            // midval =
+            //     WF->IntegrateWaveForm(0, WF->GetSize() - 1) / WF->GetSize();
             traceSecondary[iWF] -= midval;
             // traceSecondaryOrig[iWF] -= midval;
             traceSub[iWF] = traceSecondary[iWF];
@@ -290,7 +288,7 @@ int main(int argc, char *argv[]) {
           // WF1->Plot(traceSecondary, WF1->GetTracesSmooth());
 
           // if (keepGoing) {
-          if (hititer % 10000 == 0) {
+          if (hit0 % 1000 == 0) {
             traceSecondaryOrig = WF1->GetTracesSmooth();
             digiAnalysis::WaveForm WF2(traceSecondary);
             WF2.SetSmooth(16, "MovA");

@@ -54,7 +54,7 @@ int main(int argc, char *argv[]) {
   //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_240nsDelay_800nsLong_"
   //     "1496nsCoinc_FreeWrites_Ch248Singles_12_BLCorrected.root";
 
-  digiAnalysis::Analysis an(fname, 0, 200000, 0);
+  digiAnalysis::Analysis an(fname, 0, 00000, 0);
   std::cout << "getting the vector from an" << std::endl;
 
   // an.CreatePairs();
@@ -76,10 +76,13 @@ int main(int argc, char *argv[]) {
   std::vector<digiAnalysis::WaveForm> waveformVector, waveformVector_PZ;
 #ifdef WAVES
   TH1 *hSPE = new TH1F("hSPE", "hSPE", 10000, 0, 50000);
+  TH1 *hNPE = new TH1F("hNPE", "hNPE", 10000, 0, 100);
   TH2 *hESPE = new TH2F("hESPE", "hESPE", 520, 0, 104, 1000, 0, 100);
   TH1 *hpreVal = new TH1F("hpreVal", "distance to pre valley", 2000, 0, 2000);
   TH1 *hpostVal =
       new TH1F("hpostVal", "distance to post valley", 2000, 0, 2000);
+  TProfile *pESPE =
+      new TProfile("pESPE", "Average NPE/keV vs Energy", 100, 0, 100);
   bool keepGoing = true;
   std::string userInput;
   double intSPE, intWave;
@@ -169,7 +172,7 @@ int main(int argc, char *argv[]) {
             wfSz = WFSPE.GetSize();
             WFSPE.SetSmooth(65);
             // std::cout << iterPeaks << ":" << peakPos << std::endl;
-            intSPE = WF->IntegrateWaveForm(valley1, peakPos + 50);
+            intSPE = WF->IntegrateWaveForm(valley1, valley2);
             // intSPE = WF->IntegrateWaveForm(valley1, valley2);
             intWave = WF->IntegrateWaveForm(digiAnalysis::GateStart,
                                             digiAnalysis::GateStart +
@@ -177,12 +180,16 @@ int main(int argc, char *argv[]) {
             if (intSPE < 600) {
               waveformVector_PZ.push_back(WFSPE);
             }
+            if (intSPE > 600) {
+              pESPE->Fill(Energy1, intWave / intSPE / Energy1);
+            }
             if (intSPE > 1000 and intSPE < 1400 and Energy1 > 55 and
                 Energy1 < 65) {
               waveformVector.push_back(WFSPE);
             }
             hSPE->Fill(intSPE);
             hESPE->Fill(Energy1, intWave / intSPE / Energy1);
+            hNPE->Fill(Energy1, intWave / 1230 / Energy1);
             hpreVal->Fill(peakPos - valley1);
             hpostVal->Fill(valley2 - peakPos);
             // std::cout << "NSPE: " << intWave / intSPE / Energy1 <<
@@ -269,6 +276,8 @@ int main(int argc, char *argv[]) {
   hpreVal->Draw("HIST");
   TCanvas *c4 = new TCanvas("c4", "postVal distance", 800, 600);
   hpostVal->Draw("HIST");
+  TCanvas *c5 = new TCanvas("c5", "NPE", 800, 600);
+  pESPE->Draw("E");
 
   fApp->Run();
 #endif

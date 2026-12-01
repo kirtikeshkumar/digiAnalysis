@@ -10,11 +10,25 @@ UShort_t smoothBoxSz = 100;
 // UShort_t GateLenLong = 2000; // NaI 500MSPS has *2 ns
 // UShort_t GateLenShort = 275; // NaI 500MSPS has *2 ns
 
-UShort_t GateStart = 750;    // NaI 500MSPS has *2 ns
+// UShort_t GateStart = 750;    // NaI 500MSPS has *2 ns
+// UShort_t GateLenLong = 1250; // NaI 500MSPS has *2 ns
+// UShort_t GateLenShort = 125; // NaI 500MSPS has *2 ns
+// UShort_t GateMeanTime = 600;
+// UShort_t TriggerTime = 748;
+// UShort_t noiseLevelPP = 15;
+
+// UShort_t GateStart = 480;    // NaI 500MSPS has *2 ns
+// UShort_t GateLenLong = 1250; // NaI 500MSPS has *2 ns
+// UShort_t GateLenShort = 125; // NaI 500MSPS has *2 ns
+// UShort_t GateMeanTime = 600;
+// UShort_t TriggerTime = 498;
+// UShort_t noiseLevelPP = 15;
+
+UShort_t GateStart = 970;    // NaI 500MSPS has *2 ns
 UShort_t GateLenLong = 1250; // NaI 500MSPS has *2 ns
-UShort_t GateLenShort = 125; // NaI 500MSPS has *2 ns
+UShort_t GateLenShort = 80;  // NaI 500MSPS has *2 ns
 UShort_t GateMeanTime = 600;
-UShort_t TriggerTime = 748;
+UShort_t TriggerTime = 990;
 UShort_t noiseLevelPP = 15;
 
 // SPE
