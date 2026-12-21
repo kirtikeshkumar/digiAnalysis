@@ -32,15 +32,59 @@ UShort_t WaveForm::smoothBoxSz = static_cast<UShort_t>(std::stoul(envVar));
 #endif
 */
 
+//////////////////////////////////////////////////////////////////////////////
+/// FFT PLAN CACHE
+//////////////////////////////////////////////////////////////////////////////
+// [OPT] Creating an FFTW plan (TVirtualFFT::FFT) is expensive, especially with
+// the "M" (measure) flag used here: for a 10000 sample trace it allocates
+// buffers and benchmarks several algorithms. Previously:
+//   * every WaveForm destructor set the static fft/ifft pointers to nullptr
+//     WITHOUT deleting them -> the plan leaked, and the next WaveForm
+//     constructor re-created (re-measured) a new plan. Every copy/temporary
+//     WaveForm therefore leaked a plan and paid the planning cost again.
+//   * SetTracesFFT/EvalTracesFFT/EvalIFFT created yet another plan per call
+//     and overwrote the static pointers (so SetTracesMovBLCorr could end up
+//     using a plan of the wrong length or one already deleted by ROOT).
+// Now one plan per (length, direction) is created on first use and kept for
+// the lifetime of the program. The plans are created with the "K" option, so
+// ROOT never deletes them behind our back. They are intentionally never
+// deleted (a handful of plans in total; deleting at static-destruction time
+// can crash when the FFTW plugin library is already unloaded).
+namespace {
+TVirtualFFT *GetCachedFFT(int n, bool forward) {
+  // key: +n for forward (R2C) plans, -n for backward (C2R) plans
+  static std::map<int, TVirtualFFT *> planCache;
+  if (n <= 0) {
+    return nullptr;
+  }
+  const int key = forward ? n : -n;
+  auto it = planCache.find(key);
+  if (it != planCache.end()) {
+    return it->second; // reuse existing plan
+  }
+  TVirtualFFT *plan =
+      TVirtualFFT::FFT(1, &n, forward ? "R2C M K" : "C2R M K");
+  planCache[key] = plan;
+  return plan;
+}
+} // namespace
+
 TVirtualFFT *WaveForm::fft = nullptr;
 TVirtualFFT *WaveForm::ifft = nullptr;
+// Makes the static fft/ifft pointers point to the cached plans of length N.
+// Kept for backward compatibility (singleHits::SetMovBLCorr calls it).
 void WaveForm::InitFFT(int N) {
-  if (!fft) {
-    fft = TVirtualFFT::FFT(1, &N, "R2C M K");
+  // if (!fft) {
+  //   fft = TVirtualFFT::FFT(1, &N, "R2C M K");
+  // }
+  // if (!ifft) {
+  //   ifft = TVirtualFFT::FFT(1, &N, "C2R M K");
+  // }
+  if (N <= 0) {
+    return; // nothing to plan for an empty trace
   }
-  if (!ifft) {
-    ifft = TVirtualFFT::FFT(1, &N, "C2R M K");
-  }
+  fft = GetCachedFFT(N, true);
+  ifft = GetCachedFFT(N, false);
 }
 
 /*Constructors*/
@@ -52,6 +96,9 @@ WaveForm::WaveForm() // Default Constructor initializes empty vectors
 
 WaveForm::WaveForm(TArrayS *arr) // CoMPASS saves waveforms as TArrayS
 {
+  // Converts the raw CoMPASS samples (ADC counts, negative going pulse on top
+  // of a positive baseline) into a baseline subtracted, positive trace and at
+  // the same time evaluates the (log10) mean time of the pulse.
 #ifdef SMOOTH
   double movingSum = 0;
 #endif
@@ -60,8 +107,17 @@ WaveForm::WaveForm(TArrayS *arr) // CoMPASS saves waveforms as TArrayS
   SetBaseLine(arr); // Alwasy Set Base Line First
   double sampleSum = 0;
   unsigned int size = arr->GetSize();
+  // [OPT] reserve exactly the needed memory: push_back growth would otherwise
+  // reallocate/copy ~14 times and leave up to 16384*8 bytes of capacity
+  traces.reserve(size);
+#ifdef SMOOTH
+  tracesSmooth.reserve(size);
+#endif
+  // [OPT] raw pointer access instead of the bounds checked TArrayS::At()
+  const Short_t *rawSamples = arr->GetArray();
   for (unsigned int j = 0; j < size; j++) {
-    traces.push_back(baseline - arr->At(j));
+    // traces.push_back(baseline - arr->At(j));
+    traces.push_back(baseline - rawSamples[j]);
     if (j >= TriggerTime and j <= TriggerTime + GateMeanTime) {
       if (fabs(traces[j]) > noiseLevelPP) {
         meantime = meantime + traces[j] * j;
@@ -92,8 +148,10 @@ WaveForm::WaveForm(TArrayS *arr) // CoMPASS saves waveforms as TArrayS
   InitFFT(traces.size());
 }
 
-WaveForm::WaveForm(const std::vector<double> tr) // copy from other vector
+WaveForm::WaveForm(const std::vector<double> &tr) // copy from other vector
 {
+  // If the vector still contains the raw baseline (not yet subtracted) it is
+  // converted like the raw samples, otherwise it is copied as it is.
   if (!tr.empty()) {
     SetBaseLine(tr);
     if (std::fabs(baseline - tr[0]) >
@@ -115,6 +173,7 @@ WaveForm::WaveForm(const std::vector<double> tr) // copy from other vector
 
 WaveForm::WaveForm(const WaveForm &wf) // copy consructor
 {
+  // Deep copy of all traces of wf into this new object.
   meantime = wf.meantime;
   baseline = wf.baseline;
   if (!wf.traces.empty()) // copy traces if not empty
@@ -133,11 +192,79 @@ WaveForm::WaveForm(const WaveForm &wf) // copy consructor
   {
     tracesFFTPhase = wf.tracesFFTPhase;
   }
-  if (wf.fitFunc) // copy traces CFD if not empty
-  {
-    fitFunc = wf.fitFunc;
+  // [FIX] the moving-baseline corrected trace was not copied before, so a
+  // copy (e.g. the hits stored inside a Pair) silently lost the correction
+  if (!wf.tracesMovBLCorr.empty()) {
+    tracesMovBLCorr = wf.tracesMovBLCorr;
+  }
+  // (scale and blStart keep their default values, as in the original code)
+  // if (wf.fitFunc) // copy traces CFD if not empty
+  // {
+  //   fitFunc = wf.fitFunc;
+  // }
+  // [OPT] each WaveForm now owns its own fit function (deep copy) so that it
+  // can be deleted safely in the destructor (it used to leak one TF1 per fit)
+  if (wf.fitFunc) {
+    fitFunc = new TF1(*wf.fitFunc);
   }
   InitFFT(traces.size());
+}
+
+// [OPT] Move constructor: steals the buffers of wf (no copy of the traces).
+// Used automatically by std::vector<WaveForm> when it grows.
+WaveForm::WaveForm(WaveForm &&wf) noexcept
+    : TObject(), traces(std::move(wf.traces)),
+      tracesSmooth(std::move(wf.tracesSmooth)),
+      tracesNorm(std::move(wf.tracesNorm)),
+      tracesFFT(std::move(wf.tracesFFT)),
+      tracesFFTPhase(std::move(wf.tracesFFTPhase)),
+      tracesMovBLCorr(std::move(wf.tracesMovBLCorr)), meantime(wf.meantime),
+      baseline(wf.baseline), fitFunc(wf.fitFunc) {
+  // scale / blStart keep their default values exactly like in the copy
+  // constructor, so moving and copying give the same result
+  wf.fitFunc = nullptr; // ownership of the fit function is transferred
+}
+
+// [OPT] Copy assignment (needed explicitly once a move constructor exists).
+// Same deep-copy semantics as the copy constructor.
+WaveForm &WaveForm::operator=(const WaveForm &wf) {
+  if (this != &wf) {
+    TObject::operator=(wf);
+    traces = wf.traces;
+    tracesSmooth = wf.tracesSmooth;
+    tracesNorm = wf.tracesNorm;
+    tracesFFT = wf.tracesFFT;
+    tracesFFTPhase = wf.tracesFFTPhase;
+    tracesMovBLCorr = wf.tracesMovBLCorr;
+    meantime = wf.meantime;
+    baseline = wf.baseline;
+    scale = wf.scale;
+    blStart = wf.blStart;
+    delete fitFunc;
+    fitFunc = wf.fitFunc ? new TF1(*wf.fitFunc) : nullptr;
+  }
+  return *this;
+}
+
+// [OPT] Move assignment: releases own data and takes over the buffers of wf.
+WaveForm &WaveForm::operator=(WaveForm &&wf) noexcept {
+  if (this != &wf) {
+    TObject::operator=(wf);
+    traces = std::move(wf.traces);
+    tracesSmooth = std::move(wf.tracesSmooth);
+    tracesNorm = std::move(wf.tracesNorm);
+    tracesFFT = std::move(wf.tracesFFT);
+    tracesFFTPhase = std::move(wf.tracesFFTPhase);
+    tracesMovBLCorr = std::move(wf.tracesMovBLCorr);
+    meantime = wf.meantime;
+    baseline = wf.baseline;
+    scale = wf.scale;
+    blStart = wf.blStart;
+    delete fitFunc;
+    fitFunc = wf.fitFunc;
+    wf.fitFunc = nullptr;
+  }
+  return *this;
 }
 
 WaveForm::WaveForm(const WaveForm &wf1, const WaveForm &wf2) {
@@ -145,7 +272,7 @@ WaveForm::WaveForm(const WaveForm &wf1, const WaveForm &wf2) {
 }
 
 WaveForm::WaveForm(UShort_t sizeOfWaveForms,
-                   const std::vector<WaveForm> vecOfWaveForm) {
+                   const std::vector<WaveForm> &vecOfWaveForm) {
   AverageWaveForms(sizeOfWaveForms, vecOfWaveForm);
 }
 
@@ -153,37 +280,57 @@ WaveForm::WaveForm(UShort_t sizeOfWaveForms,
 WaveForm::~WaveForm() {
   /*clear() Removes elements
   shrink_to_fit() frees unused memory*/
+  // [OPT] The std::vector members free their memory automatically when the
+  // object is destroyed, the explicit clear()/shrink_to_fit() calls below were
+  // redundant work and are kept only as comments.
 
-  traces.clear();
-  traces.shrink_to_fit();
+  // traces.clear();
+  // traces.shrink_to_fit();
 
-  tracesSmooth.clear();
-  tracesSmooth.shrink_to_fit();
+  // tracesSmooth.clear();
+  // tracesSmooth.shrink_to_fit();
 
-  tracesFFT.clear();
-  tracesFFT.shrink_to_fit();
+  // tracesFFT.clear();
+  // tracesFFT.shrink_to_fit();
 
-  tracesFFTPhase.clear();
-  tracesFFTPhase.shrink_to_fit();
+  // tracesFFTPhase.clear();
+  // tracesFFTPhase.shrink_to_fit();
 
-  tracesMovBLCorr.clear();
-  tracesMovBLCorr.shrink_to_fit();
+  // tracesMovBLCorr.clear();
+  // tracesMovBLCorr.shrink_to_fit();
 
+  // [OPT] the fit function is owned by this WaveForm (deep copied in the copy
+  // constructor) and is now freed here. Previously it leaked.
   if (fitFunc) {
     //   delete fitFunc;
+    delete fitFunc;
     fitFunc = nullptr;
   }
 
-  if (WaveForm::fft) {
-    // delete WaveForm::fft;
-    WaveForm::fft = nullptr;
-  }
-  if (WaveForm::ifft) {
-    // delete WaveForm::ifft;
-    WaveForm::ifft = nullptr;
-  }
+  // [OPT] DO NOT reset the static FFT plans here any more. They are shared by
+  // all WaveForms and owned by the plan cache (see GetCachedFFT). Resetting
+  // them leaked the plan and forced the next WaveForm to re-plan.
+  // if (WaveForm::fft) {
+  //   // delete WaveForm::fft;
+  //   WaveForm::fft = nullptr;
+  // }
+  // if (WaveForm::ifft) {
+  //   // delete WaveForm::ifft;
+  //   WaveForm::ifft = nullptr;
+  // }
 }
 
+//////////////////////////////////////////////////////////////////////////////
+/// PLOTTING
+//////////////////////////////////////////////////////////////////////////////
+// [OPT] All graphics objects created with `new` inside the Plot functions are
+// now flagged with kCanDelete. ROOT then deletes them when the canvas is
+// cleared (canvas->Clear() at the next Plot call) instead of leaking them.
+// Previously every Plot() call leaked one or more 10000 point TGraphs plus a
+// TLegend, TLine and TPolyLines.
+
+// Plots traces, smoothed traces and baseline corrected traces of this
+// waveform (and the FFT on a second pad if it was evaluated) with the gates.
 void WaveForm::Plot() {
   if (traces.empty() && tracesSmooth.empty()) {
     std::cout
@@ -206,6 +353,7 @@ void WaveForm::Plot() {
   // TCanvas *canvas = new TCanvas("canvas", "WaveForm Plot", 800, 600);
 
   TLegend *legend = new TLegend(0.7, 0.7, 0.9, 0.9); // Create a legend
+  legend->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
   int nTraces = traces.size();
   int nTracesSmooth = tracesSmooth.size();
   int nTracesMovBLCorr = tracesMovBLCorr.size();
@@ -225,6 +373,7 @@ void WaveForm::Plot() {
   if (!traces.empty()) {
 
     graphTraces = new TGraph(nTraces);
+    graphTraces->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     for (int i = 0; i < nTraces; ++i) {
       graphTraces->SetPoint(i, i, traces[i]);
       if (traces[i] > peakHt)
@@ -240,6 +389,7 @@ void WaveForm::Plot() {
   // Plot tracesSmooth if not empty
   if (!tracesSmooth.empty()) {
     graphTracesSmooth = new TGraph(nTracesSmooth);
+    graphTracesSmooth->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     for (int i = 0; i < nTracesSmooth; ++i) {
       graphTracesSmooth->SetPoint(i, i, tracesSmooth[i]);
     }
@@ -258,6 +408,7 @@ void WaveForm::Plot() {
   // Plot tracesMovBLCorr if not empty
   if (!tracesMovBLCorr.empty()) {
     graphTracesMovBLCorr = new TGraph(nTracesMovBLCorr);
+    graphTracesMovBLCorr->SetBit(kCanDelete); // [OPT] freed by Clear()
     for (int i = 0; i < nTracesMovBLCorr; ++i) {
       graphTracesMovBLCorr->SetPoint(i, i, tracesMovBLCorr[i]);
     }
@@ -275,6 +426,7 @@ void WaveForm::Plot() {
 
   // Draw the Baseline
   TLine *line = new TLine(0.0, 0.0, nTraces, 0.0);
+  line->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
   line->SetLineColor(kBlack);
   line->SetLineWidth(2);
   line->Draw("LSAME");
@@ -303,6 +455,7 @@ void WaveForm::Plot() {
   if (!tracesFFT.empty()) {
     canvas->cd(2);
     TGraph *graphTracesFFT = new TGraph(tracesFFT.size());
+    graphTracesFFT->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     for (size_t i = 0; i < tracesFFT.size(); ++i) {
       graphTracesFFT->SetPoint(i, i, tracesFFT[i]);
     }
@@ -316,8 +469,10 @@ void WaveForm::Plot() {
   canvas->Update();
 }
 
+// Creates a rectangular outline [start, stop] x [0, height] marking a gate
 TPolyLine *WaveForm::DrawGate(UShort_t start, UShort_t stop, Double_t height) {
   TPolyLine *rect = new TPolyLine(4);
+  rect->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
 
   rect->SetPoint(0, start, 0);
   rect->SetPoint(1, start, height);
@@ -329,7 +484,9 @@ TPolyLine *WaveForm::DrawGate(UShort_t start, UShort_t stop, Double_t height) {
   return rect;
 }
 
-void WaveForm::Plot(std::vector<double> tr, const std::string &option) {
+// Plots an arbitrary trace. option is a '_' separated list, e.g.
+// "CLEAR", "SAME_kRed+2_3" (draw on top, colour kRed+2, line width 3)
+void WaveForm::Plot(const std::vector<double> &tr, const std::string &option) {
   if (tr.empty()) {
     std::cout << "Both traces is empty. No plot will be created." << std::endl;
     return;
@@ -360,6 +517,7 @@ void WaveForm::Plot(std::vector<double> tr, const std::string &option) {
   // TCanvas *canvas = new TCanvas("canvas", "WaveForm Plot", 800, 600);
 
   TLegend *legend = new TLegend(0.7, 0.7, 0.9, 0.9); // Create a legend
+  legend->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
   int nTraces = tr.size();
 
   TGraph *graphTraces = nullptr;
@@ -368,6 +526,7 @@ void WaveForm::Plot(std::vector<double> tr, const std::string &option) {
   if (!tr.empty()) {
 
     graphTraces = new TGraph(nTraces);
+    graphTraces->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     for (int i = 0; i < nTraces; ++i) {
       graphTraces->SetPoint(i, i, tr[i]);
     }
@@ -424,6 +583,7 @@ void WaveForm::Plot(std::vector<double> tr, const std::string &option) {
   // Draw the Baseline
   if (option.find("SAME") == std::string::npos) {
     TLine *line = new TLine(0.0, 0.0, nTraces, 0.0);
+    line->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     line->SetLineColor(kBlack);
     line->SetLineWidth(4);
     line->Draw("LSAME");
@@ -435,7 +595,9 @@ void WaveForm::Plot(std::vector<double> tr, const std::string &option) {
   canvas->Update();
 }
 
-void WaveForm::Plot(std::vector<double> tr1, std::vector<double> tr2) {
+// Plots two traces side by side on a canvas divided in two pads
+void WaveForm::Plot(const std::vector<double> &tr1,
+                    const std::vector<double> &tr2) {
   if (tr1.empty()) {
     std::cout << "traces 1 is empty." << std::endl;
   }
@@ -472,6 +634,7 @@ void WaveForm::Plot(std::vector<double> tr1, std::vector<double> tr2) {
   if (!tr1.empty()) {
     canvas->cd(1);
     graphTraces1 = new TGraph(nTraces1);
+    graphTraces1->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     for (int i = 0; i < nTraces1; ++i) {
       graphTraces1->SetPoint(i, i, tr1[i]);
     }
@@ -483,6 +646,7 @@ void WaveForm::Plot(std::vector<double> tr1, std::vector<double> tr2) {
 
     // Draw the Baseline
     TLine *line = new TLine(0.0, 0.0, nTraces1, 0.0);
+    line->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     line->SetLineColor(kBlack);
     line->SetLineWidth(2);
     line->Draw("LSAME");
@@ -492,6 +656,7 @@ void WaveForm::Plot(std::vector<double> tr1, std::vector<double> tr2) {
   if (!tr2.empty()) {
     canvas->cd(2);
     graphTraces2 = new TGraph(nTraces2);
+    graphTraces2->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     for (size_t i = 0; i < tr2.size(); ++i) {
       graphTraces2->SetPoint(i, i, tr2[i]);
     }
@@ -503,6 +668,7 @@ void WaveForm::Plot(std::vector<double> tr1, std::vector<double> tr2) {
 
     // Draw the Baseline
     TLine *line = new TLine(0.0, 0.0, nTraces1, 0.0);
+    line->SetBit(kCanDelete); // [OPT] freed by canvas->Clear()
     line->SetLineColor(kBlack);
     line->SetLineWidth(2);
     line->Draw("LSAME");
@@ -515,10 +681,21 @@ void WaveForm::Plot(std::vector<double> tr1, std::vector<double> tr2) {
 }
 
 /*Getters*/
-std::vector<double> WaveForm::GetTraces() { return traces; }
-std::vector<double> WaveForm::GetTracesSmooth() { return tracesSmooth; }
-std::vector<double> WaveForm::GetTracesFFT() { return tracesFFT; }
-std::vector<double> WaveForm::GetTracesFFTPhase() { return tracesFFTPhase; }
+// std::vector<double> WaveForm::GetTraces() { return traces; }
+// std::vector<double> WaveForm::GetTracesSmooth() { return tracesSmooth; }
+// std::vector<double> WaveForm::GetTracesFFT() { return tracesFFT; }
+// std::vector<double> WaveForm::GetTracesFFTPhase() { return tracesFFTPhase; }
+// [OPT] return by const reference: no 80 kB copy per call. Calls like
+// `wf->GetTracesSmooth()[i]` inside a loop used to copy the whole trace for
+// every single sample that was accessed.
+const std::vector<double> &WaveForm::GetTraces() const { return traces; }
+const std::vector<double> &WaveForm::GetTracesSmooth() const {
+  return tracesSmooth;
+}
+const std::vector<double> &WaveForm::GetTracesFFT() const { return tracesFFT; }
+const std::vector<double> &WaveForm::GetTracesFFTPhase() const {
+  return tracesFFTPhase;
+}
 double WaveForm::GetMeanTime() { return meantime; }
 double WaveForm::GetBaseLine() { return baseline; }
 UShort_t WaveForm::GetSize() { return traces.size(); }
@@ -533,10 +710,20 @@ double WaveForm::GetFitPar(int val) { return fitFunc->GetParameter(val); }
 double WaveForm::GetFitParError(int val) { return fitFunc->GetParError(val); }
 
 /*Setters*/
-void WaveForm::SetWaveForm(std::vector<double> tr) {
+// Fills traces from a raw (baseline not subtracted) vector: evaluates the
+// baseline, subtracts it (and inverts the pulse) and evaluates the meantime.
+void WaveForm::SetWaveForm(const std::vector<double> &trIn) {
 #ifdef SMOOTH
   double movingSum = 0;
 #endif
+  // [OPT] the argument is now a const reference. If the caller passes this
+  // object's own traces (wf->SetWaveForm(wf->GetTraces())) we must work on a
+  // copy, because traces is cleared below.
+  std::vector<double> aliasCopy;
+  if (&trIn == &traces) {
+    aliasCopy = trIn;
+  }
+  const std::vector<double> &tr = (&trIn == &traces) ? aliasCopy : trIn;
   if (!tr.empty()) {
     if (!traces.empty()) {
       // std::cout << " WARNING: Replacing already filled traces" << std::endl;
@@ -546,6 +733,7 @@ void WaveForm::SetWaveForm(std::vector<double> tr) {
     meantime = 0;
     double sampleSum = 0;
     unsigned int size = tr.size();
+    traces.reserve(size); // [OPT] single allocation
     for (unsigned int j = 0; j < size; j++) {
       traces.push_back(baseline - tr[j]);
       if (j >= TriggerTime and j <= TriggerTime + GateMeanTime) {
@@ -579,8 +767,15 @@ void WaveForm::SetWaveForm(std::vector<double> tr) {
   }
 }
 
-void WaveForm::SetWaveForm(std::vector<double> tr, Short_t start,
+// Fills traces with tr[start..stop) (values outside tr are set to 0.0001)
+void WaveForm::SetWaveForm(const std::vector<double> &trIn, Short_t start,
                            Short_t stop) {
+  // [OPT] protect against aliasing with this->traces (see above)
+  std::vector<double> aliasCopy;
+  if (&trIn == &traces) {
+    aliasCopy = trIn;
+  }
+  const std::vector<double> &tr = (&trIn == &traces) ? aliasCopy : trIn;
   if (!tr.empty()) {
     if (!traces.empty()) {
       // std::cout << " WARNING: Replacing already filled traces" << std::endl;
@@ -591,6 +786,9 @@ void WaveForm::SetWaveForm(std::vector<double> tr, Short_t start,
     // meantime = 0;
     // double sampleSum = 0;
     unsigned int size = tr.size();
+    if (stop > start) {
+      traces.reserve(stop - start); // [OPT] single allocation
+    }
     // std::cout << "SetWF from: " << start << " : " << stop << std::endl;
     for (int j = start; j < stop; j++) {
       // std::cout << j << " : ";
@@ -607,7 +805,11 @@ void WaveForm::SetWaveForm(std::vector<double> tr, Short_t start,
   }
 }
 
+// Copies all traces and the scalar values of wf into this waveform
 void WaveForm::SetWaveForm(const WaveForm &wf) {
+  if (&wf == this) {
+    return; // [FIX] self assignment would clear the traces before copying
+  }
   traces.clear();
   tracesSmooth.clear();
   tracesFFT.clear();
@@ -625,6 +827,9 @@ void WaveForm::SetWaveForm(const WaveForm &wf) {
   baseline = wf.baseline;
 }
 
+// Copies the range [startIdx, endIdx) of source. If nsample != 0 the baseline
+// is re-evaluated from nsample samples starting at startIdx + blstart and is
+// subtracted from the copied samples.
 void WaveForm::SetWaveForm(const WaveForm &source, UShort_t startIdx,
                            UShort_t endIdx, UShort_t blstart,
                            UShort_t nsample) {
@@ -695,6 +900,12 @@ void WaveForm::SetWaveForm(const WaveForm &source, UShort_t startIdx,
   }
 }
 
+// Moving baseline correction:
+//  1. a running average over nSampleMovBL samples follows the baseline, it is
+//     frozen while the average changes by more than BLError (i.e. a pulse)
+//  2. the resulting baseline estimate is low-pass filtered with an FFT
+//     (only the first `cutoff` frequency bins are kept)
+//  3. tracesMovBLCorr = traces - filtered baseline, meantime is re-evaluated
 void WaveForm::SetTracesMovBLCorr() {
   if (!traces.empty()) {
     if (!IsTracesSmoothSet()) {
@@ -740,6 +951,10 @@ void WaveForm::SetTracesMovBLCorr() {
     }
 
     // TVirtualFFT *fft = TVirtualFFT::FFT(1, &N, "R2C");
+    // [OPT] always use the cached plans of the correct length N. The static
+    // fft/ifft pointers could previously point to a plan of another length
+    // (set by SetTracesFFT/EvalIFFT) or to a plan already deleted by ROOT.
+    InitFFT(N);
     fft->SetPoints(tracesBL.data());
     fft->Transform();
     std::vector<double> re(N / 2 + 1), im(N / 2 + 1);
@@ -793,7 +1008,9 @@ void WaveForm::SetTracesMovBLCorr() {
   // delete ifft;
 }
 
-void WaveForm::SetSmooth(UShort_t sBoxSz, std::string kernel) {
+// Smooths traces into tracesSmooth with a moving average ("MovA") or a
+// gaussian kernel ("Gauss", sigma = sBoxSz/10) of sBoxSz samples
+void WaveForm::SetSmooth(UShort_t sBoxSz, const std::string &kernel) {
   // std::cout << "Smoothing with boxSz: " << sBoxSz << std::endl;
   if (!traces.empty()) {
     if (!tracesSmooth.empty())
@@ -803,6 +1020,7 @@ void WaveForm::SetSmooth(UShort_t sBoxSz, std::string kernel) {
       SetBaseLine();
       // std::cout << "Baseline set to: " << baseline << std::endl;
       unsigned int size = traces.size();
+      tracesSmooth.reserve(size); // [OPT] single allocation
       // std::cout << "traces size: " << size << std::endl;
       if (sBoxSz == 1) {
         tracesSmooth = traces;
@@ -828,12 +1046,24 @@ void WaveForm::SetSmooth(UShort_t sBoxSz, std::string kernel) {
         sumgauss += gauss[i];
       }
 
+      // [OPT] normalise the kernel once instead of dividing by sumgauss for
+      // every sample (gauss[j] / sumgauss * x is evaluated left to right, so
+      // the result is bit-for-bit identical)
+      std::vector<double> gaussNorm(sBoxSz);
+      for (int j = 0; j < sBoxSz; j++) {
+        gaussNorm[j] = gauss[j] / sumgauss;
+      }
+      const int wfSize = GetSize();
+      tracesSmooth.reserve(wfSize); // [OPT] single allocation
+
       // Smoothing
-      for (int i = 0; i < GetSize(); i++) {
+      for (int i = 0; i < wfSize; i++) {
         double gaussSmooth = 0;
-        if (fabs(i - GetSize() / 2) <= (GetSize() - sBoxSz) / 2) {
+        if (fabs(i - wfSize / 2) <= (wfSize - sBoxSz) / 2) {
+          const double *window = &traces[i - sBoxSz / 2];
           for (int j = 0; j < sBoxSz; j++) {
-            gaussSmooth += gauss[j] / sumgauss * traces[i - sBoxSz / 2 + j];
+            // gaussSmooth += gauss[j] / sumgauss * traces[i - sBoxSz / 2 + j];
+            gaussSmooth += gaussNorm[j] * window[j];
           }
         }
         tracesSmooth.push_back(gaussSmooth);
@@ -844,6 +1074,7 @@ void WaveForm::SetSmooth(UShort_t sBoxSz, std::string kernel) {
   }
 }
 
+// Moving average smoothing with the global box size smoothBoxSz
 void WaveForm::SetSmooth() {
   if (!traces.empty()) {
     if (!tracesSmooth.empty())
@@ -851,6 +1082,7 @@ void WaveForm::SetSmooth() {
     double movingSum = 0;
     SetBaseLine();
     unsigned int size = traces.size();
+    tracesSmooth.reserve(size); // [OPT] single allocation
     if (smoothBoxSz == 1) {
       tracesSmooth = traces;
     } else {
@@ -870,13 +1102,22 @@ void WaveForm::SetSmooth() {
   }
 }
 
-void WaveForm::SetSmooth(std::vector<double> tr) {
+// Sets tracesSmooth = baseline - tr (tr is an externally smoothed raw trace)
+void WaveForm::SetSmooth(const std::vector<double> &trIn) {
+  // [OPT] protect against aliasing with this->tracesSmooth (cleared below)
+  std::vector<double> aliasCopy;
+  if (&trIn == &tracesSmooth) {
+    aliasCopy = trIn;
+  }
+  const std::vector<double> &tr =
+      (&trIn == &tracesSmooth) ? aliasCopy : trIn;
   if (!tr.empty()) {
     if (!tracesSmooth.empty()) {
       // std::cout << " WARNING: Replacing already filled traces" << std::endl;
       tracesSmooth.clear();
     }
     unsigned int size = tr.size();
+    tracesSmooth.reserve(size); // [OPT] single allocation
     for (unsigned int j = 0; j < size; j++) {
       tracesSmooth.push_back(baseline - tr[j]);
     }
@@ -887,6 +1128,9 @@ void WaveForm::SetSmooth(std::vector<double> tr) {
 
 void WaveForm::SetCFD() {}
 
+// log10 of the charge weighted mean time of the pulse relative to
+// TriggerTime, evaluated on the best available trace (BL corrected > smooth >
+// raw). A negative value means the mean time lies before TriggerTime.
 void WaveForm::SetMeanTime() {
   meantime = 0;
   double sampleSum = 0;
@@ -935,7 +1179,7 @@ void WaveForm::SetMeanTime() {
   }
 }
 
-void WaveForm::SetMeanTime(const std::vector<double> tr) {
+void WaveForm::SetMeanTime(const std::vector<double> &tr) {
   if (!tr.empty()) {
     SetMeanTime(tr, GateStart, GateLenLong + GateStart);
   } else {
@@ -943,7 +1187,7 @@ void WaveForm::SetMeanTime(const std::vector<double> tr) {
   }
 }
 
-void WaveForm::SetMeanTime(const std::vector<double> tr, UShort_t start,
+void WaveForm::SetMeanTime(const std::vector<double> &tr, UShort_t start,
                            UShort_t stop) {
   meantime = 0;
   double sampleSum = 0;
@@ -974,6 +1218,8 @@ void WaveForm::SetMeanTime(const std::vector<double> tr, UShort_t start,
   }
 }
 
+// Baseline = mean of nSampleBL samples starting at blStart (after the long
+// gate if the trace is long enough)
 void WaveForm::SetBaseLine() {
   baseline = 0;
   double sum = 0;
@@ -990,7 +1236,7 @@ void WaveForm::SetBaseLine() {
   }
 }
 
-void WaveForm::SetBaseLine(std::vector<double> tr) {
+void WaveForm::SetBaseLine(const std::vector<double> &tr) {
   baseline = 0;
   double sum = 0;
   blStart = GateStart + GateLenLong + nSampleBL < tr.size()
@@ -1006,7 +1252,8 @@ void WaveForm::SetBaseLine(std::vector<double> tr) {
   }
 }
 
-void WaveForm::SetBaseLine(std::vector<double> tr, int start, int nSample) {
+void WaveForm::SetBaseLine(const std::vector<double> &tr, int start,
+                           int nSample) {
   baseline = 0;
   double sum = 0;
 
@@ -1020,6 +1267,8 @@ void WaveForm::SetBaseLine(std::vector<double> tr, int start, int nSample) {
   }
 }
 
+// Baseline of the raw CoMPASS samples: mean of nSampleBL samples just before
+// GateStart (or after the long gate if GateStart is too early)
 void WaveForm::SetBaseLine(TArrayS *arr) {
   baseline = 0;
   double sum = 0;
@@ -1046,17 +1295,28 @@ void WaveForm::SetBaseLine(TArrayS *arr) {
   }
 }
 
+//////////////////////////////////////////////////////////////////////////////
+/// FFT
+//////////////////////////////////////////////////////////////////////////////
+// [OPT] all FFT functions use the cached plans (GetCachedFFT) instead of
+// creating a new TVirtualFFT on every call. The static `fft` / `ifft` members
+// are no longer overwritten here.
+
+// Amplitude/phase spectrum of traces -> tracesFFT / tracesFFTPhase
 void WaveForm::SetTracesFFT() {
   if (!traces.empty()) {
     Int_t n = static_cast<int>(traces.size());
-    fft = TVirtualFFT::FFT(1, &n, "R2C");
+    // fft = TVirtualFFT::FFT(1, &n, "R2C");
+    TVirtualFFT *plan = GetCachedFFT(n, true);
     // TVirtualFFT *fft1 = TVirtualFFT::FFT(1, &n, "R2C");
-    fft->SetPoints(traces.data());
-    fft->Transform();
+    plan->SetPoints(traces.data());
+    plan->Transform();
     int nFreq = traces.size() / 2 + 1; // only positive frequencies
+    tracesFFT.reserve(tracesFFT.size() + nFreq);
+    tracesFFTPhase.reserve(tracesFFTPhase.size() + nFreq);
     for (int i = 0; i < nFreq; i++) {
       double re, im;
-      fft->GetPointComplex(i, re, im);
+      plan->GetPointComplex(i, re, im);
       tracesFFT.push_back(std::sqrt(re * re + im * im));
       tracesFFTPhase.push_back(TMath::ATan2(im, re));
     }
@@ -1065,22 +1325,24 @@ void WaveForm::SetTracesFFT() {
   }
 }
 
-void WaveForm::SetTracesFFT(std::string whichTrace) {
+// FFT of "orig" (traces) or "smooth" (tracesSmooth)
+void WaveForm::SetTracesFFT(const std::string &whichTrace) {
   if (whichTrace == "orig") {
     SetTracesFFT();
   } else if (whichTrace == "smooth") {
     if (!tracesSmooth.empty()) {
       Int_t n = static_cast<int>(tracesSmooth.size());
-      fft = TVirtualFFT::FFT(1, &n, "R2C");
+      // fft = TVirtualFFT::FFT(1, &n, "R2C");
+      TVirtualFFT *plan = GetCachedFFT(n, true);
       // TVirtualFFT *fft1 = TVirtualFFT::FFT(1, &n, "R2C");
-      fft->SetPoints(tracesSmooth.data());
-      fft->Transform();
+      plan->SetPoints(tracesSmooth.data());
+      plan->Transform();
 
       int nFreq = tracesSmooth.size() / 2 + 1; // only positive frequencies
 
       for (int i = 0; i < nFreq; i++) {
         double re, im;
-        fft->GetPointComplex(i, re, im);
+        plan->GetPointComplex(i, re, im);
         tracesFFT.push_back(std::sqrt(re * re + im * im));
         tracesFFTPhase.push_back(TMath::ATan2(im, re));
       }
@@ -1094,24 +1356,31 @@ void WaveForm::SetTracesFFT(std::string whichTrace) {
   }
 }
 
-void WaveForm::SetTracesFFT(std::vector<double> trace) {
+// FFT of an arbitrary trace -> tracesFFT / tracesFFTPhase (replaced)
+void WaveForm::SetTracesFFT(const std::vector<double> &trace) {
   if (!trace.empty()) {
+    Int_t n = static_cast<int>(trace.size());
+    // if (fft) {
+    //   fft = nullptr;
+    // }
+    // fft = TVirtualFFT::FFT(1, &n, "R2C");
+    TVirtualFFT *plan = GetCachedFFT(n, true);
+    // TVirtualFFT *fft1 = TVirtualFFT::FFT(1, &n, "R2C");
+    // [OPT] copy the input into the plan BEFORE clearing tracesFFT, so that
+    // passing this object's own tracesFFT/tracesFFTPhase still works now that
+    // the argument is a const reference
+    plan->SetPoints(trace.data());
     tracesFFT.clear();
     tracesFFTPhase.clear();
-    Int_t n = static_cast<int>(trace.size());
-    if (fft) {
-      fft = nullptr;
-    }
-    fft = TVirtualFFT::FFT(1, &n, "R2C");
-    // TVirtualFFT *fft1 = TVirtualFFT::FFT(1, &n, "R2C");
-    fft->SetPoints(trace.data());
-    fft->Transform();
+    plan->Transform();
 
     int nFreq = trace.size() / 2 + 1; // only positive frequencies
+    tracesFFT.reserve(nFreq);
+    tracesFFTPhase.reserve(nFreq);
 
     for (int i = 0; i < nFreq; i++) {
       double re, im;
-      fft->GetPointComplex(i, re, im);
+      plan->GetPointComplex(i, re, im);
       tracesFFT.push_back(std::sqrt(re * re + im * im));
       tracesFFTPhase.push_back(TMath::ATan2(im, re));
     }
@@ -1120,8 +1389,19 @@ void WaveForm::SetTracesFFT(std::vector<double> trace) {
   }
 }
 
-void WaveForm::ReSetTracesFFT(const std::vector<double> Amp,
-                              const std::vector<double> Phase) {
+// Replaces tracesFFT / tracesFFTPhase by the given amplitude / phase
+void WaveForm::ReSetTracesFFT(const std::vector<double> &Amp,
+                              const std::vector<double> &Phase) {
+  if (&Amp == &tracesFFT && &Phase == &tracesFFTPhase) {
+    return; // [OPT] nothing to do, would otherwise erase the spectrum
+  }
+  if (&Amp == &tracesFFT || &Phase == &tracesFFTPhase ||
+      &Amp == &tracesFFTPhase || &Phase == &tracesFFT) {
+    // [OPT] arguments alias the members that are cleared below: use copies
+    const std::vector<double> ampCopy(Amp), phaseCopy(Phase);
+    ReSetTracesFFT(ampCopy, phaseCopy);
+    return;
+  }
   if (Amp.size() == Phase.size()) {
     if (!tracesFFT.empty()) {
       tracesFFT.clear();
@@ -1137,20 +1417,23 @@ void WaveForm::ReSetTracesFFT(const std::vector<double> Amp,
   }
 }
 
-std::vector<double> WaveForm::EvalTracesFFT(std::vector<double> trFFT) {
+// Returns the amplitude spectrum of trFFT (members are not modified)
+std::vector<double> WaveForm::EvalTracesFFT(const std::vector<double> &trFFT) {
   std::vector<double> res;
   if (!trFFT.empty()) {
     Int_t n = static_cast<int>(trFFT.size());
     // TVirtualFFT *fft1 = TVirtualFFT::FFT(1, &n, "R2C");
-    fft = TVirtualFFT::FFT(1, &n, "R2C");
-    fft->SetPoints(trFFT.data());
-    fft->Transform();
+    // fft = TVirtualFFT::FFT(1, &n, "R2C");
+    TVirtualFFT *plan = GetCachedFFT(n, true);
+    plan->SetPoints(trFFT.data());
+    plan->Transform();
 
     int nFreq = trFFT.size() / 2 + 1; // only positive frequencies
+    res.reserve(nFreq);
 
     for (int i = 0; i < nFreq; i++) {
       double re, im;
-      fft->GetPointComplex(i, re, im);
+      plan->GetPointComplex(i, re, im);
       res.push_back(std::sqrt(re * re + im * im));
     }
   } else {
@@ -1159,8 +1442,9 @@ std::vector<double> WaveForm::EvalTracesFFT(std::vector<double> trFFT) {
   return res;
 }
 
-std::vector<double> WaveForm::EvalIFFT(const std::vector<double> Amp,
-                                       const std::vector<double> Phase) {
+// Inverse FFT of the given amplitude / phase spectrum (n bins -> 2n-2 samples)
+std::vector<double> WaveForm::EvalIFFT(const std::vector<double> &Amp,
+                                       const std::vector<double> &Phase) {
   if (Amp.size() != Phase.size()) {
     std::cout << "Amplitude (" << Amp.size() << ") and Phase(" << Phase.size()
               << ") sizes dont match" << std::endl;
@@ -1175,23 +1459,26 @@ std::vector<double> WaveForm::EvalIFFT(const std::vector<double> Amp,
   //   ifft = nullptr;
   // }
   // std::cout << "ifft deleted" << std::endl;
-  ifft = TVirtualFFT::FFT(1, &sz, "C2R");
+  // ifft = TVirtualFFT::FFT(1, &sz, "C2R");
+  // [OPT] cached backward plan (created only for n != 0, as before the plan
+  // was only used in that case)
 
   // std::cout << "ifft defined" << std::endl;
 
   double re, im;
   if (n != 0) {
+    TVirtualFFT *plan = GetCachedFFT(sz, false);
     for (int i = 0; i < n; i++) {
       re = Amp[i] * TMath::Cos(Phase[i]);
       im = Amp[i] * TMath::Sin(Phase[i]);
       TComplex c(re, im);
-      ifft->SetPointComplex(i, c);
+      plan->SetPointComplex(i, c);
     }
 
     // std::cout << "ifft set" << std::endl;
 
-    ifft->Transform();
-    ifft->GetPoints(&res[0]);
+    plan->Transform();
+    plan->GetPoints(&res[0]);
     // std::cout << "iffttransformed" << std::endl;
     for (int i = 0; i < sz; i++) {
       res[i] /= sz;
@@ -1202,6 +1489,8 @@ std::vector<double> WaveForm::EvalIFFT(const std::vector<double> Amp,
   return res;
 }
 
+// Returns the mean of numSample samples of traces starting at start
+// (traces and baseline are not modified)
 double WaveForm::EvalBaseLine(int start, int numSample) const {
   double baselineret = 0;
   double sum = 0;
@@ -1221,6 +1510,7 @@ double WaveForm::EvalBaseLine(int start, int numSample) const {
 // std::vector<double> WaveForm::EvalDecayTime(UShort_t FitStart, UShort_t
 // FitEnd, UShort_t numDecayConst) {}
 
+// Adds BL to every sample of traces
 void WaveForm::ShiftWaveForm(int BL) {
   if (!traces.empty()) {
     for (unsigned int j = 0; j < traces.size(); j++) {
@@ -1229,6 +1519,7 @@ void WaveForm::ShiftWaveForm(int BL) {
   }
 }
 
+// Sum of traces over the long gate [GateStart, GateStart + GateLenLong]
 double WaveForm::IntegrateWaveForm() {
   double sum = 0;
   if (!traces.empty()) {
@@ -1239,6 +1530,7 @@ double WaveForm::IntegrateWaveForm() {
   return sum;
 }
 
+// Sum of traces[startTime..stopTime] (both inclusive)
 double WaveForm::IntegrateWaveForm(int startTime, int stopTime) {
   double sum = 0;
   if (!traces.empty() && (traces.size() >= stopTime)) {
@@ -1257,8 +1549,9 @@ double WaveForm::IntegrateWaveForm(int startTime, int stopTime) {
   return sum;
 }
 
-double WaveForm::IntegrateWaveForm(std::vector<double> tr, int startTime,
-                                   int stopTime) {
+// Sum of tr[startTime..stopTime] (both inclusive)
+double WaveForm::IntegrateWaveForm(const std::vector<double> &tr,
+                                   int startTime, int stopTime) {
   double sum = 0;
   if (!tr.empty() && (tr.size() >= stopTime)) {
     if (startTime <= stopTime) {
@@ -1276,6 +1569,8 @@ double WaveForm::IntegrateWaveForm(std::vector<double> tr, int startTime,
   return sum;
 }
 
+// Decay parameter estimate ("lambda"): log of the decay constant obtained
+// from the charge and mean time of the two halves of [startTime, stopTime)
 double WaveForm::EvalNoisePar2(int startTime, int stopTime) {
   if (tracesSmooth.empty()) {
     double Q1 = 0, Q2 = 0, avT1 = 0, avT2 = 0, netQ = 0;
@@ -1323,6 +1618,7 @@ double WaveForm::EvalNoisePar2(int startTime, int stopTime) {
 //   X2 /= sum;
 // }
 
+// Sum of tracesSmooth[startTime..stopTime) (stop exclusive)
 double WaveForm::IntegrateSmoothWaveForm(int startTime, int stopTime) {
   double sum = 0;
   if (!tracesSmooth.empty() && (tracesSmooth.size() > stopTime)) {
@@ -1341,6 +1637,7 @@ double WaveForm::IntegrateSmoothWaveForm(int startTime, int stopTime) {
   return sum;
 }
 
+// Sum of tracesMovBLCorr[startTime..stopTime) (stop exclusive)
 double WaveForm::IntegrateBLCorrWaveForm(int startTime, int stopTime) {
   double sum = 0;
   if (!tracesMovBLCorr.empty() && (tracesMovBLCorr.size() > stopTime)) {
@@ -1359,6 +1656,7 @@ double WaveForm::IntegrateBLCorrWaveForm(int startTime, int stopTime) {
   return sum;
 }
 
+// this = wf1 followed by wf2 (meantime is set to size + 1000 as a marker)
 void WaveForm::ConcatenateWaveForms(const WaveForm &wf1, const WaveForm &wf2) {
   if (!wf1.traces.empty()) // copy traces if not empty
   {
@@ -1403,8 +1701,10 @@ void WaveForm::ConcatenateWaveForms(const WaveForm &wf1, const WaveForm &wf2) {
   baseline = wf1.baseline;
 }
 
+// traces = sample-by-sample average of the traces of all waveforms in
+// vecOfWaveForm (first sizeOfWaveForms samples)
 void WaveForm::AverageWaveForms(UShort_t sizeOfWaveForms,
-                                const std::vector<WaveForm> vecOfWaveForm) {
+                                const std::vector<WaveForm> &vecOfWaveForm) {
   // currently only traces is averaged
   UShort_t numWaveForm = vecOfWaveForm.size();
   double sum = 0;
@@ -1421,6 +1721,7 @@ void WaveForm::AverageWaveForms(UShort_t sizeOfWaveForms,
   // }
   // baseline = sum / nSampleBL;
 
+  traces.reserve(traces.size() + sizeOfWaveForms); // [OPT] single allocation
   for (unsigned int i = 0; i < sizeOfWaveForms; i++) {
     sum = 0;
     for (unsigned int j = 0; j < numWaveForm; j++) {
@@ -1439,9 +1740,10 @@ void WaveForm::AverageWaveForms(UShort_t sizeOfWaveForms,
   }
 }
 
+// Same as above for vecOfWaveForm[start .. start + numWaveForm)
 void WaveForm::AverageWaveForms(ULong_t start, UShort_t numWaveForm,
                                 UShort_t sizeOfWaveForms,
-                                const std::vector<WaveForm> vecOfWaveForm) {
+                                const std::vector<WaveForm> &vecOfWaveForm) {
   // currently only traces is averaged
   double sum = 0;
   baseline = 0;
@@ -1453,6 +1755,7 @@ void WaveForm::AverageWaveForms(ULong_t start, UShort_t numWaveForm,
   }
   baseline = sum / nSampleBL;
 
+  traces.reserve(traces.size() + sizeOfWaveForms); // [OPT] single allocation
   for (unsigned int i = 0; i < sizeOfWaveForms; i++) {
     sum = 0;
     for (unsigned int j = start; j < start + numWaveForm; j++) {
@@ -1488,14 +1791,18 @@ void WaveForm::AverageWaveForms(ULong_t start, UShort_t numWaveForm,
 //   SetScaledWaveForm(scale);
 // }
 
+// Returns traces * Scale (traces itself is not modified)
 std::vector<double> WaveForm::ScaleWaveForm(double Scale) {
   std::vector<double> trTemp;
+  trTemp.reserve(traces.size()); // [OPT] single allocation
   for (int iter = 0; iter < traces.size(); iter++) {
     trTemp.push_back(traces[iter] * Scale);
   }
   return trTemp;
 }
 
+// Returns {scale, traces * scale} where scale = 1 / maximum of tracesSmooth
+// inside the short gate (tracesSmooth is created if needed)
 std::pair<double, std::vector<double>> WaveForm::NormWaveForm() {
   if (tracesSmooth.empty()) {
     SetSmooth();
@@ -1510,6 +1817,7 @@ std::pair<double, std::vector<double>> WaveForm::NormWaveForm() {
   return {1.0 / tracesSmooth[it], ScaleWaveForm(1.0 / tracesSmooth[it])};
 }
 
+// Sample-by-sample sum: traces += wf1.traces (and tracesSmooth)
 void WaveForm::AddWaveForm(const WaveForm &wf1) {
   if (traces.size() == wf1.traces.size()) {
     // Add each element from traces and wf1.traces using std::transform
@@ -1528,6 +1836,7 @@ void WaveForm::AddWaveForm(const WaveForm &wf1) {
   }
 }
 
+// Splits the waveform into numSplits consecutive pieces of equal length
 std::vector<std::unique_ptr<WaveForm>>
 WaveForm::SplitWaveForm(UShort_t numSplits) {
 
@@ -1582,6 +1891,7 @@ WaveForm::SplitWaveForm(UShort_t numSplits) {
   return splitWaveForms;
 }
 
+// Fits A*exp(-x/tau) to traces in [start, stop] -> fitFunc
 void WaveForm::FitExponential(int start, int stop) {
   // Check valid range
   if (start < 0 || stop >= GetSize() || start >= stop) {
@@ -1596,6 +1906,9 @@ void WaveForm::FitExponential(int start, int stop) {
                     traces[start + i]); // x = index (or time), y = value
   }
 
+  // [OPT] delete the fit of a previous call (it leaked one TF1 per call)
+  delete fitFunc;
+  fitFunc = nullptr;
   fitFunc = new TF1("expFit", "[0]*exp(-x/[1])", start, stop);
   fitFunc->SetParameters(traces[start], 100); // Initial guesses
 
@@ -1612,6 +1925,8 @@ void WaveForm::FitExponential(int start, int stop) {
   // std::cout << "  Tau         = " << tau << " ± " << tauErr << "\n";
 }
 
+// Fits a sum of numExp exponentials to (smoothed) traces in [start, stop].
+// fitFunc is deleted (set to nullptr) if a parameter ends at its limit.
 void WaveForm::FitExponential(UShort_t numExp, int start, int stop) {
   // Check valid range
   if (start < 0 || stop >= GetSize() || start >= stop) {
@@ -1649,6 +1964,9 @@ void WaveForm::FitExponential(UShort_t numExp, int start, int stop) {
   }
 
   // fitFunc = new TF1("expFit", formula.c_str(), start, stop);
+  // [OPT] delete the fit of a previous call (it leaked one TF1 per call)
+  delete fitFunc;
+  fitFunc = nullptr;
   fitFunc = new TF1("expFit", formula.c_str(), 0, nPoints);
   for (int i = 0; i < numExp; ++i) {
     fitFunc->SetParameter(2 * i, src[start + (stop - start) / numExp * i]);
@@ -1676,8 +1994,11 @@ void WaveForm::FitExponential(UShort_t numExp, int start, int stop) {
   // std::cout << "fitting done" << std::endl;
 }
 
-void WaveForm::FitFunction(std::string function, std::vector<double> parLims,
-                           int start, int stop) {
+// Fits a user formula to traces in [start, stop]; parLims holds the
+// [low, high] limits of every parameter (initial value = centre)
+void WaveForm::FitFunction(const std::string &function,
+                           const std::vector<double> &parLims, int start,
+                           int stop) {
   // Check valid range
   if (start < 0 || stop >= GetSize() || start >= stop) {
     std::cerr << "Invalid fit range: [" << start << ", " << stop << "]\n";
@@ -1697,6 +2018,9 @@ void WaveForm::FitFunction(std::string function, std::vector<double> parLims,
   std::iota(x.begin(), x.end(), 0);
   auto graph = std::make_unique<TGraph>(src.size(), x.data(), src.data());
 
+  // [OPT] delete the fit of a previous call (it leaked one TF1 per call)
+  delete fitFunc;
+  fitFunc = nullptr;
   fitFunc = new TF1("userFit", function.c_str(), start, stop);
   if (fitFunc->GetNpar() * 2 != parLims.size()) {
     std::cerr << "Invalid parameter limit array: [" << parLims.size()
@@ -1714,6 +2038,7 @@ void WaveForm::FitFunction(std::string function, std::vector<double> parLims,
   graph->Fit(fitFunc, "QRO"); // Q = quiet, R = respect fit range
 }
 
+// Prints parameters, errors and chi2/NDF of fitFunc
 void WaveForm::PrintFitParameters() const {
   if (!fitFunc) {
     std::cerr << "fitFunc is null\n";
@@ -1742,6 +2067,8 @@ void WaveForm::PrintFitParameters() const {
   std::cout << "==========================\n";
 }
 
+// Finds peaks (and the valleys around them) higher than threshold in
+// tracesSmooth (if set) or traces. Returns {peak positions, valley positions}
 std::pair<std::vector<int>, std::vector<int>>
 WaveForm::DetectPeakValleys(double threshold) {
   std::vector<int> peak;
@@ -1848,6 +2175,7 @@ WaveForm::DetectPeakValleys(double threshold) {
   }
 }
 
+// Same as above but the search starts at sample `start`
 std::pair<std::vector<int>, std::vector<int>>
 WaveForm::DetectPeakValleys(double threshold, ushort start) {
   std::vector<int> peak;

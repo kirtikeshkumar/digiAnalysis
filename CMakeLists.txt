@@ -2,6 +2,15 @@ cmake_minimum_required(VERSION 3.5)
 project(digiAnalysis)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# [OPT] Default to an optimised build. Without a build type CMake compiles
+# with NO optimisation (-O0), which makes the waveform loops (smoothing,
+# integration, baseline correction) several times slower.
+# Override as usual, e.g. `cmake -DCMAKE_BUILD_TYPE=Debug ..`
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Release, Debug, RelWithDebInfo, MinSizeRel)" FORCE)
+    message(STATUS "No build type given, using CMAKE_BUILD_TYPE=Release")
+endif()
 # Added to detect compiler support for C++11
 include(CheckCXXCompilerFlag)
 CHECK_CXX_COMPILER_FLAG("-std=c++17" COMPILER_SUPPORTS_CXX17)
@@ -79,3 +88,18 @@ foreach(test_file ${test_sources})
     target_link_libraries(${test_name} digiAnalysisLib ${ROOT_LIBRARIES} ROOT::Spectrum)
     #message(STATUS "Test sources: ${test_name}")
 endforeach()
+
+# [OPT] Optional memory / speed benchmark tools (tools/benchmark), OFF by
+# default. Build with `cmake -DBUILD_BENCHMARK=ON ..`, see
+# docs/CHANGES_claudeoptimization.md for how to use them.
+option(BUILD_BENCHMARK "Build the memory/speed benchmark tools" OFF)
+if(BUILD_BENCHMARK)
+    add_executable(GenSyntheticCompass tools/benchmark/GenSyntheticCompass.cpp)
+    target_link_libraries(GenSyntheticCompass ${ROOT_LIBRARIES})
+    if(WAVES)
+        foreach(bench_name Benchmark LeakCheck)
+            add_executable(${bench_name} tools/benchmark/${bench_name}.cpp)
+            target_link_libraries(${bench_name} digiAnalysisLib ${ROOT_LIBRARIES} ROOT::Spectrum)
+        endforeach()
+    endif()
+endif()
