@@ -17,6 +17,7 @@ Signal is taken from coincidence file
 #include <iostream>
 #include <ostream>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 int main(int argc, char *argv[]) {
   TApplication *fApp = new TApplication("TEST", NULL, NULL);
@@ -29,7 +30,7 @@ int main(int argc, char *argv[]) {
   double energy0 = 0.;
 
   double X1LowCut = 0.19, X1HiCut = 0.4;
-  double mX = -1.096, mC_low = 0.764, mC_hi = 0.834;
+  double mX = -1., mC_low = 0.764, mC_hi = 0.85;
   double X1 = 0, X2 = 0, XTot = 0;
   digiAnalysis::WaveForm *WF = nullptr, *WFNorm = nullptr;
   std::vector<digiAnalysis::WaveForm> waveformVector, wfVecNoise;
@@ -42,46 +43,46 @@ int main(int argc, char *argv[]) {
 
   std::string fname =
       "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/PairFiles/"
-      "Pair_NaI134_NoSrc_WAVES_SplitSignal_Gain_6_Acquisition_4_ExtTrig_"
-      "Threshold_6mV_160nsPromt_240nsDelay_800nsLong_1200nsCoinc_21SepSum.root";
-  digiAnalysis::Analysis an(fname, 0, 100000, 0);
+      "pair.root";
+  digiAnalysis::Analysis an(fname, 0, 20000, 0);
   std::vector<std::unique_ptr<digiAnalysis::Pair>> &vecOfPairs =
       an.GetPairsVec();
+  std::vector<std::unique_ptr<digiAnalysis::singleHits>> &hitsVecCoinc =
+      an.GetSingleHitsVec();
   std::cout << "Number of pairs found: " << vecOfPairs.size() << std::endl;
 
   int badWFCount = 0;
   double MT, Lam;
   double preint;
+  ushort hgCh = 0;
 
-  for (int i = 0; i < vecOfPairs.size(); i++) {
-    X1 = 0;
-    X2 = 0;
-    XTot = 0;
-    WF = vecOfPairs[i]->GetPairHitCh(0) == 2
-             ? vecOfPairs[i]->GetHitPtr(0)->GetWFPtr()
-             : vecOfPairs[i]->GetHitPtr(1)->GetWFPtr();
-    preint = WF->IntegrateWaveForm(0, digiAnalysis::GateStart);
-    preint /= digiAnalysis::GateStart;
-    if (preint < 2.0) {
-      X1 = WF->IntegrateWaveForm(980, 1025);
-      X2 = WF->IntegrateWaveForm(1060, 1280);
-      XTot = WF->IntegrateWaveForm(980, 1280);
-      X1 = X1 / XTot;
-      X2 = X2 / XTot;
-      energy0 = vecOfPairs[i]->GetPairHitCh(0) == 2
-                    ? vecOfPairs[i]->GetPairHitEvalEnergy(0) * 0.01911 - 0.301
-                    : vecOfPairs[i]->GetPairHitEvalEnergy(1) * 0.01911 - 0.301;
-      MT = vecOfPairs[i]->GetPairHitCh(0) == 2
-               ? vecOfPairs[i]->GetHitPtr(0)->GetMeanTime()
-               : vecOfPairs[i]->GetHitPtr(1)->GetMeanTime();
-      hEMT->Fill(energy0, MT);
-      //   if (MT > 1.9 and MT < 2.05)
-      hX1X2->Fill(X1, X2);
-      if (energy0 > 5 and energy0 < 15 and MT > 1.9 and MT < 2.05 and
-          X1 > X1LowCut and X1 < X1HiCut and X2 < mX * X1 + mC_hi and
-          X2 > mX * X1 + mC_low) {
-        WFNorm = new digiAnalysis::WaveForm(WF->ScaleWaveForm(1.0 / energy0));
-        waveformVector.push_back(*WFNorm);
+  for (int i = 0; i < hitsVecCoinc.size(); i++) {
+    if (hitsVecCoinc[i]->GetChNum() == hgCh) {
+
+      X1 = 0;
+      X2 = 0;
+      XTot = 0;
+      WF = hitsVecCoinc[i]->GetWFPtr();
+      preint = WF->IntegrateWaveForm(0, digiAnalysis::GateStart);
+      preint /= digiAnalysis::GateStart;
+      if (preint < 10.0) {
+        X1 = WF->IntegrateWaveForm(980, 1025);
+        X2 = WF->IntegrateWaveForm(1060, 1280);
+        XTot = WF->IntegrateWaveForm(980, 1280);
+        X1 = X1 / XTot;
+        X2 = X2 / XTot;
+        energy0 = hitsVecCoinc[i]->GetEvalEnergy() * 0.0062915 +
+                  0.3047; // * 0.01911 - 0.301;
+        MT = hitsVecCoinc[i]->GetMeanTime();
+        hEMT->Fill(energy0, MT);
+        //   if (MT > 1.9 and MT < 2.05)
+        // hX1X2->Fill(X1, X2);
+        if (energy0 > 5 and energy0 < 15 and MT > 1.9 and MT < 2.05 and
+            X1 > X1LowCut and X1 < X1HiCut and X2 < mX * X1 + mC_hi and
+            X2 > mX * X1 + mC_low) {
+          WFNorm = new digiAnalysis::WaveForm(WF->ScaleWaveForm(1.0 / energy0));
+          waveformVector.push_back(*WFNorm);
+        }
       }
     }
   }
@@ -96,18 +97,19 @@ int main(int argc, char *argv[]) {
   // Define noise WF as cluster0 using X1X2 cuts
   std::string fname1 =
       "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-      "NaI134_NoSrc_WAVES_SplitSignal_Gain_6_Acquisition_4_ExtTrig_Threshold_"
-      "6mV_160nsPromt_240nsDelay_800nsLong_1200nsCoinc_21SepSum.root";
-  digiAnalysis::Analysis an1(2, fname1, 0, 100000, 0);
+      "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+      "1496nsCoinc_FreeWrites_Ch248Singles_PreTrig2000_Sum_1day.root";
+  digiAnalysis::Analysis an1(0, fname1, 0, 400000, 0);
   std::vector<std::unique_ptr<digiAnalysis::singleHits>> &hitsVec1 =
       an1.GetSingleHitsVec();
-
-  double X1LowCut_1 = 0.0, X1HiCut_1 = 0.8;
-  double X2LowCut_1 = 0.08, X2HiCut_1 = 0.95;
-  double mX_N = -1.0875, mC_N = 0.95;
+  std::cout << "Got " << hitsVec1.size() << " hits from file" << std::endl;
+  double X1LowCut_1 = 0.2, X1HiCut_1 = 0.35;
+  double X2LowCut_1 = 0.45, X2HiCut_1 = 0.6;
+  double mX_N = -1., mC_N = 0.9;
   double X1_1, X2_1, XTot_1;
   for (int i = 0; i < std::min(ULong_t(20000), hitsVec1.size()); i++) {
-    if (hitsVec1[i]->GetChNum() == 2) {
+    if (hitsVec1[i]->GetChNum() == 0) {
       WF = hitsVec1[i]->GetWFPtr();
       X1_1 = WF->IntegrateWaveForm(980, 1025);
       X2_1 = WF->IntegrateWaveForm(1060, 1280);
@@ -116,24 +118,25 @@ int main(int argc, char *argv[]) {
       X2_1 = X2_1 / XTot_1;
       preint = WF->IntegrateWaveForm(0, digiAnalysis::GateStart) /
                digiAnalysis::GateStart;
-      energy0 = hitsVec1[i]->GetEvalEnergy() * 0.01911 - 0.301;
+      energy0 = hitsVec1[i]->GetEvalEnergy() * 0.0062915 +
+                0.3047; // * 0.01911 - 0.301;
       MT = hitsVec1[i]->GetMeanTime();
-      if (preint < 2.0 and energy0 > 1. and energy0 < 10 and
-          !(MT > 1.8 and MT < 2.1) and
+      if (preint < 10.0 and energy0 > 0.1 and energy0 < 6 and
+          !(MT > 1.8 and MT < 2.2) and
           !(X1_1 > X1LowCut_1 and X1_1 < X1HiCut_1 and X2_1 > X2LowCut_1 and
             X2_1 < mX_N * X1_1 + mC_N)) {
         WFNorm = new digiAnalysis::WaveForm(WF->ScaleWaveForm(1.0 / energy0));
         wfVecNoise.push_back(*WFNorm);
-        if (keepGoing) {
-          WFNorm->Plot();
-          std::cout << "Energy: " << energy0 << " X1: " << X1_1
-                    << " X2: " << X2_1 << std::endl;
-          std::cout << "Do you want to see the next waveform? (y/n): ";
-          std::getline(std::cin, userInput);
-          if (userInput != "y" && userInput != "Y") {
-            keepGoing = false;
-          }
-        }
+        // if (keepGoing) {
+        //   WFNorm->Plot();
+        //   std::cout << "Energy: " << energy0 << " X1: " << X1_1
+        //             << " X2: " << X2_1 << std::endl;
+        //   std::cout << "Do you want to see the next waveform? (y/n): ";
+        //   std::getline(std::cin, userInput);
+        //   if (userInput != "y" && userInput != "Y") {
+        //     keepGoing = false;
+        //   }
+        // }
       }
     }
   }
@@ -155,42 +158,59 @@ int main(int argc, char *argv[]) {
   TH2 *hELL = new TH2F("hELL", "hELL", 800, 0, 80, 1000, -10, 10);
   TH3 *hEMTLL = new TH3F("hEMTLL", "hEMTLL", 320, 0, 80, 50, 1, 3, 70, -4, 3);
   std::vector<digiAnalysis::WaveForm> *WFVec = nullptr;
-  for (int i = 0; i < vecOfPairs.size(); i++) {
-    if (i % 1000 == 0) {
-      std::cout << i << std::endl;
-    }
-    WF = vecOfPairs[i]->GetPairHitCh(0) == 2
-             ? vecOfPairs[i]->GetHitPtr(0)->GetWFPtr()
-             : vecOfPairs[i]->GetHitPtr(1)->GetWFPtr();
-    intWF = vecOfPairs[i]->GetPairHitCh(0) == 2
-                ? vecOfPairs[i]->GetPairHitEvalEnergy(0)
-                : vecOfPairs[i]->GetPairHitEvalEnergy(1);
-    MT = vecOfPairs[i]->GetPairHitCh(0) == 2
-             ? vecOfPairs[i]->GetHitPtr(0)->GetMeanTime()
-             : vecOfPairs[i]->GetHitPtr(1)->GetMeanTime();
-    energy0 = intWF * 0.01911 - 0.301;
-    preint = WF->IntegrateWaveForm(0, digiAnalysis::GateStart) /
-             digiAnalysis::GateStart;
-    if (preint < 2.0) {
-      WFNorm = new digiAnalysis::WaveForm(WF->ScaleWaveForm(1.0 / energy0));
-      WFNorm->SetSmooth(100);
-      trace = WFNorm->GetTracesSmooth();
-      logLikelihood0 = 0;
-      logLikelihood1 = 0;
-      netLikelihood = 0;
-      for (int j = digiAnalysis::GateStart + 30;
-           j < digiAnalysis::GateStart + 250; j++) {
-        logLikelihood0 += trace[j] * TMath::Log(abs(trace[j] / cluster0[j]));
-        logLikelihood1 += trace[j] * TMath::Log(abs(trace[j] / cluster1[j]));
-      }
-      logLikelihood0 = logLikelihood0 + intValNoise - intWF;
-      logLikelihood1 = logLikelihood1 + intValSig - intWF;
-      netLikelihood =
-          (logLikelihood0 - logLikelihood1) / (logLikelihood0 + logLikelihood1);
-      hEMTLL->Fill(energy0, MT, netLikelihood);
-      hELL->Fill(energy0, netLikelihood);
-    }
-  }
+  TH1 *hECoinc = new TH1F("hECoinc", "Full Spectra", 800, 0, 80);
+  TH1 *hECoincCut = new TH1F("hECoincCut", "Parameter Cuts", 800, 0, 80);
+  TH1 *hECoincLL = new TH1F("hECoincLL", "Likelihood Cut", 800, 0, 80);
+  // for (int i = 0; i < vecOfPairs.size(); i++) {
+  //   if (i % 1000 == 0) {
+  //     std::cout << i << std::endl;
+  //   }
+  //   if (hitsVecCoinc[i]->GetChNum() == hgCh) {
+
+  //     WF = hitsVecCoinc[i]->GetWFPtr();
+  //     intWF = hitsVecCoinc[i]->GetEvalEnergy();
+  //     MT = hitsVecCoinc[i]->GetMeanTime();
+  //     energy0 = intWF * 0.0062915 + 0.3047; // * 0.01911 - 0.301;
+  //     preint = WF->IntegrateWaveForm(0, digiAnalysis::GateStart) /
+  //              digiAnalysis::GateStart;
+  //     if (preint < 10.0) {
+  //       hECoinc->Fill(energy0);
+  //       double lam = WF->EvalNoisePar2(1050, 1780);
+  //       double psd = hitsVecCoinc[i]->GetEvalPSD();
+  //       X1 = WF->IntegrateWaveForm(980, 1025);
+  //       X2 = WF->IntegrateWaveForm(1060, 1280);
+  //       XTot = WF->IntegrateWaveForm(980, 1280);
+  //       X1 = X1 / XTot;
+  //       X2 = X2 / XTot;
+  //       if (MT > 1.65 and MT < 2.25 and X1 > X1LowCut and X1 < X1HiCut and
+  //           X2 < mX * X1 + mC_hi and X2 > 0.3 and psd > 0.4 and psd < 0.72
+  //           and lam > -6.5 and lam > 1.0 / 0.57 * MT - 8.98) {
+  //         hECoincCut->Fill(energy0);
+  //       }
+  //       WFNorm = new digiAnalysis::WaveForm(WF->ScaleWaveForm(1.0 /
+  //       energy0)); WFNorm->SetSmooth(100); trace = WFNorm->GetTracesSmooth();
+  //       logLikelihood0 = 0;
+  //       logLikelihood1 = 0;
+  //       netLikelihood = 0;
+  //       for (int j = digiAnalysis::GateStart + 10;
+  //            j < digiAnalysis::GateStart + 250; j++) {
+  //         logLikelihood0 += trace[j] * TMath::Log(abs(trace[j] /
+  //         cluster0[j])); logLikelihood1 += trace[j] * TMath::Log(abs(trace[j]
+  //         / cluster1[j]));
+  //       }
+  //       logLikelihood0 = logLikelihood0 + intValNoise - intWF;
+  //       logLikelihood1 = logLikelihood1 + intValSig - intWF;
+  //       netLikelihood = (logLikelihood0 - logLikelihood1) /
+  //                       (logLikelihood0 + logLikelihood1);
+  //       hEMTLL->Fill(energy0, MT, netLikelihood);
+  //       hELL->Fill(energy0, netLikelihood);
+  //       if (netLikelihood > 0.1) {
+  //         hECoincLL->Fill(energy0);
+  //         hX1X2->Fill(X1, X2);
+  //       }
+  //     }
+  //   }
+  // }
 
   TH2 *hELL_1 = new TH2F("hELL1", "hELL1", 800, 0, 80, 1000, -5, 5);
   TH2 *hEMT_1 = new TH2F("hEMT1", "hEMT1", 800, 0, 80, 1000, -5, 5);
@@ -216,7 +236,7 @@ int main(int argc, char *argv[]) {
     // WF->SetSmooth(100);
     intWF = hitsVec1[i]->GetEvalEnergy();
     MT = hitsVec1[i]->GetMeanTime();
-    energy0 = intWF * 0.01911 - 0.301;
+    energy0 = intWF * 0.0062915 + 0.3047; // * 0.01911 - 0.301;
     double preint = WF->IntegrateWaveForm(0, digiAnalysis::GateStart) /
                     digiAnalysis::GateStart;
 
@@ -228,20 +248,20 @@ int main(int argc, char *argv[]) {
     XTot_1 = WF->IntegrateWaveForm(980, 1280);
     X1_1 = X1_1 / XTot_1;
     X2_1 = X2_1 / XTot_1;
-    hX1X2_Test->Fill(X1_1, X2_1);
+    // hX1X2_Test->Fill(X1_1, X2_1);
 
-    if (psd > 0.12 and psd < 1.0) {
+    if (psd > 0.01 and psd < 1.0) {
       hESpectra->Fill(energy0);
     }
 
     digiAnalysis::WaveForm *WFNorm1 = new digiAnalysis::WaveForm(
         WF->ScaleWaveForm(1.0 / energy0)); // WF->NormWaveForm().second
-    WFNorm1->SetSmooth(100);
+    WFNorm1->SetSmooth(60);
     trace = WFNorm1->GetTracesSmooth();
     logLikelihood0 = 0;
     logLikelihood1 = 0;
     netLikelihood = 0;
-    for (int j = digiAnalysis::GateStart + 30;
+    for (int j = digiAnalysis::GateStart + 10;
          j < digiAnalysis::GateStart + 250; j++) {
       logLikelihood0 += trace[j] * TMath::Log(abs(trace[j] / cluster0[j]));
       logLikelihood1 += trace[j] * TMath::Log(abs(trace[j] / cluster1[j]));
@@ -250,18 +270,19 @@ int main(int argc, char *argv[]) {
     logLikelihood1 = logLikelihood1 + intValSig - intWF;
     netLikelihood =
         (logLikelihood0 - logLikelihood1) / (logLikelihood0 + logLikelihood1);
-    if (psd > 0.12 and psd < 1.0 and preint < 2 and X1_1 > X1LowCut_1 and
-        X1_1 < X1HiCut_1 and X2_1 < mX * X1_1 + mC_hi and
-        X2_1 > mX * X1_1 + mC_low) {
+    if (psd > 0.12 and psd < 1.0 and
+        preint < 10 // and X1_1 > X1LowCut_1 and
+                    //  X1_1 < X1HiCut_1 and X2_1 < mX * X1_1 + mC_hi and
+                    //  X2_1 > mX * X1_1 + mC_low
+    ) {
       hMTLL1->Fill(MT, netLikelihood);
       hMTLam_1->Fill(MT, lam);
       hEMT_1->Fill(energy0, MT);
     }
-    if (MT > 1.9 and MT < 2.1 and preint < 2.0 and psd > 0.12 and psd < 0.5 and
-        lam > -5.4) {
-      if (X1_1 > X1LowCut_1 and X1_1 < X1HiCut_1 and
-          X2_1 < mX * X1_1 + mC_hi and X2_1 > mX * X1_1 + mC_low and
-          lam > -5.5) {
+    if (preint < 10.0) {
+      if (MT > 1.65 and MT < 2.25 and X1_1 > X1LowCut_1 and X1_1 < X1HiCut_1 and
+          X2_1 < mX * X1_1 + mC_hi and X2_1 > 0.3 and psd > 0.4 and
+          psd < 0.72 and lam > -6.5 and lam > 1.0 / 0.57 * MT - 8.98) {
         hEEvalSpectra->Fill(energy0);
         // } else
         // if (netLikelihood > 0.1 and keepGoing and energy0 < 5) {
@@ -289,8 +310,10 @@ int main(int argc, char *argv[]) {
       //     keepGoing = false;
       //   }
       // }
-      if (netLikelihood > 0.0) {
+      if (MT > 1.5 and MT < 2.5 and netLikelihood > 0.10 and psd > 0.2 and
+          psd < 0.8) {
         hELLCut->Fill(energy0);
+        hX1X2_Test->Fill(X1_1, X2_1);
       }
     }
   }
@@ -336,6 +359,13 @@ int main(int argc, char *argv[]) {
   hX1X2->Draw(); // "LEGO2"
   TCanvas *c15 = new TCanvas("c15", "X1 vs X2 test", 800, 600);
   hX1X2_Test->Draw();
+  TCanvas *c16 = new TCanvas("c16", "Energy Spectra Coincidence", 800, 600);
+  hECoinc->SetLineColor(kRed);
+  hECoincCut->SetLineColor(kGreen);
+  hECoincLL->SetLineColor(kBlue);
+  hECoinc->Draw("HIST");
+  hECoincCut->Draw("HISTSAME");
+  hECoincLL->Draw("HISTSAME");
 
   fApp->Run();
   return 0;

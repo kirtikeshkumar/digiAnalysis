@@ -37,19 +37,19 @@ int main(int argc, char *argv[]) {
   // "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Calib/"
   //                     "Data_CoEu_Combined.root";
 
-  std::string fname =
-      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
-      "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
-      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
-      "1496nsCoinc_FreeWrites_Ch248Singles_PreTrig2000_Sum_1day."
-      "root";
-  // Read to singleHits
-  digiAnalysis::Analysis an(0, fname, 000000, 1000000, 0);
+  // std::string fname =
+  //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+  //     "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+  //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+  //     "1496nsCoinc_FreeWrites_Ch248Singles_PreTrig2000_Sum_1day."
+  //     "root";
+  // // Read to singleHits
+  // digiAnalysis::Analysis an(0, fname, 000000, 1000000, 0);
 
   // std::string fname =
   //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/PairFiles/"
-  //     "pair.root"; //_PreTrig1000
-  // digiAnalysis::Analysis an(fname, 0, 500000, 0);
+  //     "pair_12Oct_PreTrig2000_24hr.root"; //_PreTrig1000
+  // digiAnalysis::Analysis an(fname, 0, 20000, 0);
 
   // std::string fname =
   //     "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
@@ -83,7 +83,13 @@ int main(int argc, char *argv[]) {
   //     "Data_NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
   //     "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
   //     "1496nsCoinc_FreeWrites_Ch248Singles_145_BLCorrected.root";
-  // digiAnalysis::Analysis an(0, fname, 11000, 00000, 0);
+
+  std::string fname =
+      "/home/kirtikesh/Analysis/DATA/extCoincSep/1800V/Data/"
+      "NaI134_NoSrc_12Oct_1800_1337_1350_WAVES_NoSplitSignal_Gain_12_"
+      "Acquisition_4_ExtTrig_Threshold1LSB_160nsPromt_270nsDelay_800nsLong_"
+      "1496nsCoinc_FreeWrites_Ch248Singles_PreTrig2000_Sum_1day.root";
+  digiAnalysis::Analysis an(0, fname, 0000, 20000, 0);
   // Get the vector
   std::vector<std::unique_ptr<digiAnalysis::singleHits>> &hitsVector =
       an.GetSingleHitsVec();
