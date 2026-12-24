@@ -1,5 +1,7 @@
 /*
 This file saves individual hits as registered
+(one hit = one CoMPASS tree entry: channel, board, timestamp [ps], energies and,
+with WAVES on, the waveform plus the energies evaluated from the waveform)
 */
 
 #ifndef singleHits_h
@@ -20,17 +22,17 @@ class WaveForm;
 class singleHits : public TObject {
 private:
   // Compulsary Member Variables
-  ULong64_t hitNum;
+  ULong64_t hitNum; // position of the hit in the sorted input (see LoadData)
   UShort_t ChNum;
   UShort_t Board;
   ULong64_t Timestamp;
   UShort_t Energy;
   UShort_t EnergyShort;
-  double PSD;
+  double PSD; // 1 - EnergyShort / Energy
 
 #ifdef WAVES
   // Needed for Waves Acquisition
-  std::unique_ptr<WaveForm> WF;
+  std::unique_ptr<WaveForm> WF; // owned waveform (deep copied with the hit)
   double evalEnergy;
   double evalEnergyShort;
   double evalPSD;
@@ -65,6 +67,8 @@ public:
   double GetPSD();
 
 #ifdef WAVES
+  // NOTE: GetWF() MOVES the waveform out of the hit (the hit has no waveform
+  // afterwards). Use GetWFPtr() to only look at / modify the waveform.
   std::unique_ptr<WaveForm> GetWF();
   WaveForm *GetWFPtr();
   double GetMeanTime();
@@ -80,7 +84,7 @@ public:
 
   // Setters
   void SetWF(const WaveForm &wf);
-  void SetWF(const std::vector<double> tr);
+  void SetWF(const std::vector<double> &tr); // [OPT] const reference
   void SetSmoothWF();
   void SetSmoothWF(UShort_t sBoxSz);
   void SetEvalEnergy();

@@ -5,6 +5,7 @@
  *      Author: rsehgal
  */
 
+// Common standard library and ROOT headers used by all classes
 #ifndef BASE_INCLUDES_HH_
 #define BASE_INCLUDES_HH_
 

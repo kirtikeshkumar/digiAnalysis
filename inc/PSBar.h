@@ -18,6 +18,8 @@ namespace digiAnalysis {
 class singleHits;
 class WaveForm;
 
+// Plastic scintillator bar (two PMTs). NOTE: only a stub in this commit, all
+// methods in src/PSBar.cpp return 0 / do nothing.
 class PSBar : public TObject {
 private:
   ushort BarIndex;    // Index of Bar starting from 0

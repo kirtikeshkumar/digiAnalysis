@@ -8,6 +8,7 @@ namespace digiAnalysis {
 
 Pair::Pair() : hit1(nullptr), hit2(nullptr), SumEnergy(0), PairDelTime(0) {}
 
+// Builds a pair from deep copies of the two hits (waveforms included)
 Pair::Pair(const singleHits *h1, const singleHits *h2) {
   hit1 = std::make_unique<digiAnalysis::singleHits>(*h1);
   hit2 = std::make_unique<digiAnalysis::singleHits>(*h2);
@@ -35,6 +36,7 @@ Pair::Pair(const Pair &other)
 
 Pair::~Pair() {}
 
+// Replaces the hits of the pair by deep copies of h1 and h2
 void Pair::SetPair(const singleHits &h1, const singleHits &h2) {
   hit1 = std::make_unique<digiAnalysis::singleHits>(h1);
   hit2 = std::make_unique<digiAnalysis::singleHits>(h2);
@@ -53,6 +55,7 @@ void Pair::SetPair(const singleHits &h1, const singleHits &h2) {
   }
 }
 
+// Releases both hits (and their waveforms)
 void Pair::ClearPair() {
   hit1 = nullptr;
   hit2 = nullptr;

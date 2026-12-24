@@ -55,6 +55,8 @@ singleHits::singleHits(ULong64_t EvNum, UShort_t channel, UShort_t board,
 }
 
 #ifdef WAVES
+// Main constructor used by Analysis::LoadData: builds the WaveForm from the
+// raw CoMPASS samples and evaluates energy, short energy and PSD from it
 singleHits::singleHits(ULong64_t EvNum, UShort_t channel, UShort_t board,
                        ULong64_t timestamp, UShort_t energy,
                        UShort_t energyshort, TArrayS *arr) {
@@ -121,9 +123,12 @@ singleHits::DetectPeakValleys(double threshold) {
 // double singleHits::GetX2() { return X2; }
 
 void singleHits::SetWF(const WaveForm &wf) { WF->SetWaveForm(wf); }
-void singleHits::SetWF(const std::vector<double> tr) { WF->SetWaveForm(tr); }
+void singleHits::SetWF(const std::vector<double> &tr) { WF->SetWaveForm(tr); }
 void singleHits::SetSmoothWF() { WF->SetSmooth(); }
 void singleHits::SetSmoothWF(UShort_t sBoxSz) { WF->SetSmooth(sBoxSz); }
+// Energy from the waveform: integral over the long gate of the best
+// available trace (BL corrected > smoothed > raw), normalised to digitizer
+// units with EvalNormFactor
 void singleHits::SetEvalEnergy() {
   if (WF->IsTracesMovBLCorrSet()) {
     evalEnergy =
@@ -141,6 +146,7 @@ void singleHits::SetEvalEnergy() {
   }
 }
 
+// Same as SetEvalEnergy over the short gate (normalised with GateLenLong)
 void singleHits::SetEvalEnergyShort() {
   if (WF->IsTracesMovBLCorrSet()) {
     evalEnergyShort =
@@ -160,6 +166,8 @@ void singleHits::SetEvalEnergyShort() {
   }
 }
 
+// Applies the moving baseline correction to the waveform and re-evaluates
+// the short energy and the PSD
 void singleHits::SetMovBLCorr() {
   if (WF->IsTracesSet()) {
     WF->InitFFT(WF->GetSize());
@@ -173,11 +181,15 @@ void singleHits::SetMovBLCorr() {
 
 void singleHits::SetEvalPSD() { evalPSD = 1.0 - evalEnergyShort / evalEnergy; }
 // void singleHits::SetDiffWF() {}
+// Fractions of the charge in [T, T+45) (X1) and (T+80, T+300] (X2) with
+// T = TriggerTime
 std::pair<double, double> singleHits::SetX1X2() {
   double sum = 0;
   double X1 = 0.;
   double X2 = 0.;
-  std::vector<double> traces = WF->GetTraces();
+  // std::vector<double> traces = WF->GetTraces();
+  // [OPT] reference instead of a copy of the full 10000 sample trace
+  const std::vector<double> &traces = WF->GetTraces();
   for (int iter = TriggerTime; iter <= TriggerTime + 300; iter++) {
     sum += traces[iter];
     if (iter < TriggerTime + 45) {
